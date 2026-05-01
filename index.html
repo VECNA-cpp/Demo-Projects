@@ -1,0 +1,3061 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#0A0612" />
+<title>SOMNIUM — A Cartography of Sleep</title>
+<meta name="description" content="An interactive atlas of sleep, dreams, and the four stages of the unconscious mind." />
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,300;1,9..144,400;1,9..144,500&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+
+<style>
+/* ─────────────────────────────────────────────────────────────
+   SOMNIUM · A Cartography of Sleep
+   Single-file experience · Three.js + GSAP
+   ───────────────────────────────────────────────────────────── */
+
+:root{
+  --void:        #0A0612;
+  --penumbra:    #14102099;
+  --penumbra-2:  #1A1428;
+  --ink:         #6B5B8A;
+  --bone:        #E8D5C4;
+  --bone-soft:   #E8D5C4cc;
+  --rose:        #FF8AAE;        /* N1 hypnagogia */
+  --amber:       #F4B860;        /* N3 slow wave  */
+  --mint:        #5EEAD4;        /* lucid          */
+  --lavender:    #B8A4FF;        /* REM            */
+  --line:        #2a2138;
+  --line-soft:   #1f1830;
+
+  --serif: "Fraunces", "Times New Roman", serif;
+  --sans:  "Inter", system-ui, sans-serif;
+  --mono:  "JetBrains Mono", ui-monospace, monospace;
+
+  --radius: 14px;
+  --maxw: 1440px;
+  --nav-w: 96px;
+}
+
+*,*::before,*::after{ box-sizing:border-box; }
+html,body{ margin:0; padding:0; }
+html{ scroll-behavior:smooth; -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
+body{
+  background: var(--void);
+  color: var(--bone);
+  font-family: var(--sans);
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 1.55;
+  overflow-x: hidden;
+  min-height: 100vh;
+  letter-spacing: 0.005em;
+  cursor: none;
+}
+@media (max-width: 820px){ body{ cursor:auto; } }
+
+::selection{ background: var(--lavender); color: var(--void); }
+
+a{ color: inherit; text-decoration: none; }
+button{ font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+img,svg,canvas{ display:block; max-width:100%; }
+
+/* ─────── Background WebGL canvas (always behind) ─────── */
+#bg-canvas{
+  position: fixed; inset: 0; width: 100vw; height: 100vh;
+  z-index: 0; pointer-events: none;
+}
+#hero-canvas{
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  z-index: 1; pointer-events: auto;
+}
+#constellation-canvas{
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  z-index: 1; pointer-events: auto;
+}
+
+/* ─────── Custom cursor ─────── */
+.cursor, .cursor-dot{
+  position: fixed; top: 0; left: 0;
+  pointer-events: none; z-index: 9000;
+  transform: translate(-50%, -50%);
+  mix-blend-mode: difference;
+  transition: width .25s cubic-bezier(.2,.8,.2,1),
+              height .25s cubic-bezier(.2,.8,.2,1),
+              border-color .3s, opacity .3s;
+}
+.cursor{
+  width: 28px; height: 28px;
+  border: 1px solid var(--bone-soft);
+  border-radius: 50%;
+  opacity: .7;
+}
+.cursor-dot{
+  width: 4px; height: 4px;
+  background: var(--bone);
+  border-radius: 50%;
+}
+.cursor.is-hover{ width: 56px; height: 56px; border-color: var(--lavender); }
+.cursor.is-drag { width: 72px; height: 72px; border-color: var(--mint); }
+@media (max-width: 820px){ .cursor, .cursor-dot{ display:none; } }
+
+/* ─────── Loading veil ─────── */
+#veil{
+  position: fixed; inset: 0; z-index: 9999;
+  background: radial-gradient(120% 80% at 50% 50%, #16102a 0%, #0a0612 70%);
+  display: grid; place-items: center;
+  transition: opacity .9s ease, visibility .9s ease;
+}
+#veil.is-gone{ opacity: 0; visibility: hidden; }
+.veil-inner{ width: min(560px, 80vw); text-align: center; }
+.veil-mark{
+  font-family: var(--serif); font-style: italic; font-weight: 400;
+  font-size: clamp(48px, 9vw, 120px);
+  letter-spacing: -.02em; line-height: 1; color: var(--bone);
+  display: flex; gap: .04em; justify-content: center; flex-wrap: wrap;
+}
+.veil-mark span{
+  display: inline-block; opacity: 0;
+  transform: translateY(.25em);
+  filter: blur(8px);
+}
+.veil-tag{
+  margin-top: 28px;
+  font-family: var(--mono); font-size: 11px; letter-spacing: .35em;
+  text-transform: uppercase; color: var(--ink);
+  display:flex; align-items:center; gap: 14px; justify-content:center;
+}
+.veil-bar{
+  position: relative; width: 220px; height: 1px; background: #2a2138;
+  margin: 28px auto 0;
+}
+.veil-bar::after{
+  content:""; position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
+  background: linear-gradient(90deg, var(--lavender), var(--rose));
+}
+.veil-pct{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .35em;
+  color: var(--ink); margin-top: 14px;
+}
+
+/* ─────── Side rail nav ─────── */
+.rail{
+  position: fixed; top: 0; left: 0; height: 100vh; width: var(--nav-w);
+  z-index: 50;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 28px 0 28px;
+  border-right: 1px solid var(--line-soft);
+  background: linear-gradient(180deg, rgba(10,6,18,.7), rgba(10,6,18,.2));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.rail-mark{
+  font-family: var(--serif); font-style: italic; font-weight: 400;
+  font-size: 22px; letter-spacing: -.01em; color: var(--bone);
+  writing-mode: vertical-rl; transform: rotate(180deg);
+}
+.rail-mark em{ color: var(--lavender); font-style: italic; }
+.rail-dots{
+  margin: auto 0; display: flex; flex-direction: column; gap: 18px;
+  align-items: center;
+}
+.rail-dot{
+  position: relative; height: 22px; padding: 6px 0;
+  display: flex; align-items: center; gap: 14px;
+  font-family: var(--mono); font-size: 10px; letter-spacing: .25em;
+  text-transform: uppercase; color: var(--ink);
+  transition: color .3s ease;
+}
+.rail-dot::before{
+  content: ""; width: 18px; height: 1px; background: currentColor; opacity: .35;
+  transition: width .35s cubic-bezier(.2,.8,.2,1), opacity .35s;
+}
+.rail-dot .label{
+  position: absolute; left: 32px; opacity: 0; transform: translateX(-6px);
+  transition: opacity .3s, transform .3s; white-space: nowrap;
+  background: var(--penumbra-2); padding: 6px 10px; border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.rail-dot:hover{ color: var(--bone); }
+.rail-dot:hover::before{ width: 28px; opacity: 1; }
+.rail-dot:hover .label{ opacity: 1; transform: translateX(0); }
+.rail-dot.is-active{ color: var(--bone); }
+.rail-dot.is-active::before{ width: 36px; opacity: 1; background: var(--lavender); }
+
+.rail-foot{
+  display:flex; flex-direction:column; gap: 10px; align-items: center;
+  font-family: var(--mono); font-size: 10px; letter-spacing: .25em;
+  color: var(--ink); text-transform: uppercase;
+}
+.rail-foot .live-dot{
+  width: 6px; height: 6px; border-radius: 50%; background: var(--mint);
+  box-shadow: 0 0 12px var(--mint);
+  animation: pulse 1.6s infinite ease-in-out;
+}
+@keyframes pulse{ 0%,100%{ opacity:.4 } 50%{ opacity:1 } }
+
+/* ─────── Top utility bar ─────── */
+.topbar{
+  position: fixed; top: 0; left: var(--nav-w); right: 0;
+  z-index: 50;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 22px 36px;
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; color: var(--ink);
+  pointer-events: none;
+}
+.topbar > *{ pointer-events: auto; }
+.topbar .clock span{ color: var(--bone); }
+.topbar .topcrumb{ display:flex; gap:18px; align-items:center; }
+.topbar .topcrumb b{ color: var(--bone); font-weight: 500; }
+.topbar .topcrumb i{
+  display: inline-block; width: 22px; height: 1px; background: var(--ink);
+  opacity: .5;
+}
+
+/* ─────── Layout containers ─────── */
+main{
+  position: relative; z-index: 2;
+  margin-left: var(--nav-w);
+}
+section{
+  position: relative;
+  padding: 140px clamp(28px, 5vw, 96px) 140px;
+  border-top: 1px solid var(--line-soft);
+}
+section:first-of-type{ border-top: 0; }
+.wrap{ max-width: var(--maxw); margin: 0 auto; }
+
+.eyebrow{
+  display: inline-flex; align-items: center; gap: 12px;
+  font-family: var(--mono); font-size: 10px; letter-spacing: .35em;
+  text-transform: uppercase; color: var(--ink);
+  margin-bottom: 28px;
+}
+.eyebrow::before{
+  content: ""; width: 24px; height: 1px; background: var(--lavender);
+}
+h1, h2, h3{ font-family: var(--serif); font-weight: 400; letter-spacing: -.02em; line-height: 1.02; margin: 0; }
+h1{ font-size: clamp(56px, 10vw, 168px); }
+h2{ font-size: clamp(44px, 6.4vw, 96px); }
+h3{ font-size: clamp(22px, 2.4vw, 30px); letter-spacing: -.01em; line-height: 1.15; }
+.lede{
+  font-family: var(--serif); font-style: italic; font-weight: 300;
+  font-size: clamp(20px, 2.1vw, 28px);
+  line-height: 1.4; color: var(--bone-soft);
+  max-width: 56ch;
+}
+p{ color: #c7bccfcc; max-width: 60ch; }
+small.note{ font-family: var(--mono); font-size: 11px; letter-spacing: .15em; color: var(--ink); }
+
+/* ─────── Hero ─────── */
+#hero{
+  min-height: 100vh; padding: 0;
+  display: flex; flex-direction: column; justify-content: stretch;
+  border-top: 0;
+}
+.hero-stage{
+  position: relative; flex: 1 1 auto; min-height: 100vh;
+  display: grid; grid-template-rows: 1fr auto;
+}
+.hero-canvas-wrap{
+  position: absolute; inset: 0;
+}
+.hero-content{
+  position: relative; z-index: 2;
+  align-self: end;
+  padding: 36px clamp(28px, 5vw, 96px) 56px;
+  display: grid; grid-template-columns: 1.4fr 1fr; gap: clamp(24px, 4vw, 64px);
+  align-items: end;
+  pointer-events: none;
+}
+.hero-content > *{ pointer-events: auto; }
+.hero-title{
+  font-size: clamp(72px, 14vw, 240px);
+  line-height: .9; letter-spacing: -.04em;
+}
+.hero-title em{
+  font-style: italic; color: transparent;
+  background: linear-gradient(180deg, var(--lavender), var(--rose));
+  -webkit-background-clip: text; background-clip: text;
+}
+.hero-meta{
+  display: grid; gap: 18px; align-self: end;
+  border-left: 1px solid var(--line);
+  padding-left: clamp(20px, 2vw, 36px);
+}
+.hero-meta .lede{ font-size: clamp(16px, 1.4vw, 20px); }
+.hero-meta .ks{
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 8px;
+}
+.hero-meta .ks > div{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .25em;
+  text-transform: uppercase; color: var(--ink);
+}
+.hero-meta .ks b{
+  display:block; font-family: var(--serif); font-style: italic;
+  font-weight: 400; font-size: 22px; color: var(--bone);
+  letter-spacing: -.01em; margin-bottom: 4px; text-transform: none;
+}
+
+.hero-corner-tl, .hero-corner-tr, .hero-corner-bl, .hero-corner-br{
+  position: absolute; z-index: 3; pointer-events: none;
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; color: var(--ink);
+}
+.hero-corner-tl{ top: 36px; left: 36px; }
+.hero-corner-tr{ top: 36px; right: 36px; text-align: right; }
+.hero-corner-bl{ bottom: 36px; left: 36px; display:none; }
+.hero-corner-br{
+  bottom: 56px; right: clamp(28px, 5vw, 96px);
+  display: flex; align-items: center; gap: 16px;
+}
+.hero-corner-br .scroll-line{
+  width: 1px; height: 56px; background: linear-gradient(var(--ink), transparent);
+  position: relative; overflow: hidden;
+}
+.hero-corner-br .scroll-line::after{
+  content: ""; position: absolute; left: 0; right: 0; height: 14px;
+  background: var(--bone); animation: scrollHint 2.4s infinite ease-in-out;
+}
+@keyframes scrollHint{
+  0%{ top: -14px } 100%{ top: 100% }
+}
+
+.hero-stage-pill{
+  position: absolute; z-index: 3; top: 50%; left: 50%;
+  transform: translate(-50%, calc(50vh - 220px));
+  display: flex; gap: 6px; padding: 6px;
+  border: 1px solid var(--line); border-radius: 999px;
+  background: rgba(20,15,32,.55); backdrop-filter: blur(10px);
+}
+.hero-stage-pill button{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .25em;
+  text-transform: uppercase; color: var(--ink);
+  padding: 10px 16px; border-radius: 999px; transition: all .35s ease;
+  display: inline-flex; align-items: center; gap: 8px;
+}
+.hero-stage-pill button .dot{
+  width: 6px; height: 6px; border-radius: 50%; background: currentColor;
+  box-shadow: 0 0 10px currentColor;
+}
+.hero-stage-pill button:hover{ color: var(--bone); }
+.hero-stage-pill button.is-active{
+  color: var(--void); background: var(--bone);
+}
+
+/* ─────── Section: Architecture of a Night ─────── */
+.section-head{
+  display: grid; grid-template-columns: 1.1fr 1fr; gap: clamp(24px, 4vw, 96px);
+  align-items: end; margin-bottom: 80px;
+}
+.section-head .lede{ margin-top: 24px; }
+.section-num{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .35em;
+  color: var(--ink); margin-bottom: 24px;
+}
+
+.hypnogram{
+  position: relative;
+  display: grid; grid-template-columns: 1fr; gap: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(26,20,40,.55), rgba(20,15,32,.25));
+  padding: 28px clamp(20px, 3vw, 36px);
+  overflow: hidden;
+}
+.hypno-head{
+  display:flex; justify-content:space-between; align-items:flex-end; gap: 16px; flex-wrap: wrap;
+}
+.hypno-head h3{ margin: 0; }
+.hypno-legend{
+  display: flex; flex-wrap: wrap; gap: 14px;
+  font-family: var(--mono); font-size: 10px; letter-spacing: .25em;
+  text-transform: uppercase; color: var(--ink);
+}
+.hypno-legend span{ display:inline-flex; align-items:center; gap:8px; }
+.hypno-legend i{ width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.lg-rose{ background: var(--rose); }
+.lg-amber{ background: var(--amber); }
+.lg-mint{ background: var(--mint); }
+.lg-lav{ background: var(--lavender); }
+
+.hypno-svg{
+  width: 100%; height: 360px;
+  display: block;
+}
+.hypno-foot{
+  display:flex; justify-content:space-between; gap: 16px; flex-wrap:wrap;
+  font-family: var(--mono); font-size: 11px; letter-spacing: .25em;
+  text-transform: uppercase; color: var(--ink);
+}
+.hypno-foot b{ color: var(--bone); font-weight: 500; }
+
+.stage-grid{
+  margin-top: 56px;
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px;
+}
+.stage-card{
+  position: relative; padding: 24px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(26,20,40,.4), rgba(20,15,32,.15));
+  transition: transform .4s cubic-bezier(.2,.8,.2,1),
+              border-color .4s, background .4s;
+  overflow: hidden;
+}
+.stage-card::before{
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px;
+  background: var(--rose); opacity: .8;
+}
+.stage-card[data-stage="N1"]::before{ background: var(--rose); }
+.stage-card[data-stage="N2"]::before{ background: var(--bone-soft); }
+.stage-card[data-stage="N3"]::before{ background: var(--amber); }
+.stage-card[data-stage="REM"]::before{ background: var(--lavender); }
+.stage-card:hover{
+  transform: translateY(-4px);
+  border-color: #3a2e54;
+}
+.stage-card .num{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .35em;
+  text-transform: uppercase; color: var(--ink);
+}
+.stage-card h3{ margin: 16px 0 12px; }
+.stage-card p{ font-size: 14px; line-height: 1.55; }
+.stage-card .meta{
+  margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line);
+  display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+  font-family: var(--mono); font-size: 10px; letter-spacing: .25em;
+  text-transform: uppercase; color: var(--ink);
+}
+.stage-card .meta b{ display: block; color: var(--bone); margin-top: 4px;
+  font-family: var(--serif); font-style: italic; font-weight: 400;
+  font-size: 18px; letter-spacing: -.01em; text-transform: none; }
+
+/* ─────── Section: Atlas of Archetypes ─────── */
+.atlas-grid{
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  gap: 1px; background: var(--line);
+  border: 1px solid var(--line); border-radius: var(--radius);
+  overflow: hidden;
+}
+.atlas-card{
+  position: relative; aspect-ratio: 4 / 5;
+  background: var(--penumbra-2);
+  padding: 28px; display: flex; flex-direction: column; justify-content: space-between;
+  cursor: pointer; overflow: hidden;
+  transition: background .5s ease;
+}
+.atlas-card .glyph{
+  position: absolute; right: -10%; top: -10%;
+  width: 65%; aspect-ratio: 1;
+  opacity: .6; pointer-events: none;
+  transition: transform .8s cubic-bezier(.2,.8,.2,1), opacity .5s;
+}
+.atlas-card:hover .glyph{ transform: rotate(20deg) scale(1.08); opacity: .9; }
+.atlas-card:hover{ background: #1f1730; }
+.atlas-card .index{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  color: var(--ink); text-transform: uppercase;
+}
+.atlas-card h3{
+  font-size: clamp(28px, 3vw, 40px); margin-top: 6px;
+}
+.atlas-card .blurb{
+  font-size: 13px; color: #b4a8bcb0;
+  margin-top: 14px; max-width: 28ch; line-height: 1.5;
+}
+.atlas-card .open{
+  display: inline-flex; align-items: center; gap: 10px;
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; color: var(--bone);
+  margin-top: 24px;
+}
+.atlas-card .open::after{
+  content: "↗"; transition: transform .35s cubic-bezier(.2,.8,.2,1);
+}
+.atlas-card:hover .open::after{ transform: translate(4px, -4px); }
+
+/* ─────── Section: Brainwave Lab ─────── */
+.lab{
+  display: grid; grid-template-columns: 1fr 320px; gap: 28px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(26,20,40,.45), rgba(20,15,32,.2));
+  padding: 28px;
+}
+.lab-screen{
+  position: relative; min-height: 460px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background:
+    radial-gradient(60% 60% at 50% 50%, rgba(184,164,255,.07), transparent 70%),
+    repeating-linear-gradient(0deg, rgba(255,255,255,.02) 0 1px, transparent 1px 60px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.02) 0 1px, transparent 1px 80px),
+    #0c0818;
+  overflow: hidden;
+}
+.lab-screen canvas{ position: absolute; inset: 0; width: 100%; height: 100%; }
+.lab-readout{
+  position: absolute; top: 16px; left: 16px;
+  font-family: var(--mono); font-size: 10px; letter-spacing: .25em;
+  text-transform: uppercase; color: var(--ink);
+}
+.lab-readout b{ color: var(--bone); font-weight: 500; }
+.lab-readout .live{
+  display: inline-flex; align-items: center; gap: 8px;
+}
+.lab-readout .live i{
+  width: 6px; height: 6px; border-radius: 50%; background: var(--mint);
+  box-shadow: 0 0 12px var(--mint);
+  animation: pulse 1.6s infinite ease-in-out;
+}
+.lab-band{
+  position: absolute; right: 16px; top: 16px;
+  font-family: var(--mono); font-size: 10px; letter-spacing: .25em;
+  text-transform: uppercase; color: var(--ink); text-align: right;
+}
+.lab-band b{ color: var(--bone); font-weight: 500; }
+
+.lab-controls{
+  display: flex; flex-direction: column; gap: 18px;
+}
+.lab-controls h3{ font-size: 22px; }
+.band{
+  display: grid; gap: 8px;
+  padding: 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: #0e0a1a;
+}
+.band-head{
+  display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+}
+.band-head label{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; color: var(--ink);
+}
+.band-head label b{ color: var(--bone); }
+.band-head span{
+  font-family: var(--serif); font-style: italic; font-size: 18px; color: var(--bone);
+}
+.band input[type=range]{
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 2px; background: var(--line); border-radius: 2px; outline: none;
+}
+.band input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance: none; appearance: none;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--bone); box-shadow: 0 0 0 3px rgba(232,213,196,.12);
+  cursor: pointer; transition: transform .2s;
+}
+.band input[type=range]::-moz-range-thumb{
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--bone); border: none;
+  cursor: pointer;
+}
+.band input[type=range]::-webkit-slider-thumb:hover{ transform: scale(1.2); }
+.band[data-band="delta"] input[type=range]::-webkit-slider-thumb{ background: var(--amber); }
+.band[data-band="theta"] input[type=range]::-webkit-slider-thumb{ background: var(--rose); }
+.band[data-band="alpha"] input[type=range]::-webkit-slider-thumb{ background: var(--mint); }
+.band[data-band="beta"]  input[type=range]::-webkit-slider-thumb{ background: var(--bone); }
+.band[data-band="gamma"] input[type=range]::-webkit-slider-thumb{ background: var(--lavender); }
+
+.lab-presets{
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
+}
+.lab-presets button{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; color: var(--ink);
+  padding: 10px; border: 1px solid var(--line); border-radius: 8px;
+  transition: all .3s;
+}
+.lab-presets button:hover{ color: var(--bone); border-color: var(--lavender); }
+.lab-presets button.is-active{ color: var(--bone); border-color: var(--lavender); background: rgba(184,164,255,.06); }
+
+/* ─────── Section: Constellation ─────── */
+.constellation{
+  position: relative;
+  display: grid; grid-template-columns: 1fr 380px; gap: 0;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  overflow: hidden;
+  background: #0a0612;
+}
+.const-stage{
+  position: relative; min-height: 560px;
+  border-right: 1px solid var(--line);
+}
+.const-hint{
+  position: absolute; left: 24px; bottom: 24px;
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; color: var(--ink);
+  display: flex; align-items: center; gap: 12px;
+}
+.const-hint i{
+  display:inline-block; width: 22px; height: 1px; background: var(--ink);
+}
+.const-info{
+  padding: 36px 28px; display: flex; flex-direction: column; gap: 20px;
+}
+.const-info h3{ font-size: 28px; }
+.const-info .symbol-name{
+  font-family: var(--serif); font-style: italic; font-size: clamp(40px, 4vw, 56px);
+  color: var(--bone); letter-spacing: -.02em;
+}
+.const-info .symbol-meta{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  color: var(--ink); text-transform: uppercase;
+}
+.const-info p{ font-size: 14px; line-height: 1.6; }
+.const-info ul{
+  list-style: none; padding: 0; margin: 0;
+  display: grid; gap: 8px;
+  font-family: var(--mono); font-size: 11px; letter-spacing: .15em;
+  color: var(--bone-soft);
+}
+.const-info ul li{
+  padding: 10px 0; border-bottom: 1px solid var(--line);
+  display:flex; justify-content:space-between; gap: 12px;
+}
+.const-info ul li b{ color: var(--ink); font-weight: 400; text-transform: uppercase; letter-spacing: .25em; font-size: 10px; }
+
+/* ─────── Section: Lucid Practice ─────── */
+.practice{
+  display: grid; grid-template-columns: 1fr 1fr; gap: clamp(24px, 4vw, 64px);
+  align-items: center;
+}
+.practice-stage{
+  position: relative;
+  aspect-ratio: 1;
+  display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background:
+    radial-gradient(60% 60% at 50% 50%, rgba(94,234,212,.06), transparent 70%),
+    #0c0818;
+  overflow: hidden;
+}
+.practice-stage svg{ width: 78%; height: auto; }
+.breath-label{
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
+  text-align: center;
+}
+.breath-label .phase{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .35em;
+  text-transform: uppercase; color: var(--ink); display:block;
+}
+.breath-label .count{
+  font-family: var(--serif); font-style: italic; font-size: clamp(64px, 8vw, 112px);
+  color: var(--bone); line-height: 1; margin-top: 8px;
+  letter-spacing: -.04em;
+}
+.breath-controls{
+  margin-top: 28px; display: flex; gap: 8px; align-items: center;
+}
+.breath-controls button{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; color: var(--bone);
+  padding: 14px 22px; border: 1px solid var(--line); border-radius: 999px;
+  transition: all .3s;
+}
+.breath-controls button:hover{ border-color: var(--mint); color: var(--mint); }
+.breath-controls button.is-on{
+  background: var(--mint); color: var(--void); border-color: var(--mint);
+}
+.breath-meta{ font-family: var(--mono); font-size: 11px; letter-spacing: .25em; color: var(--ink); text-transform: uppercase;}
+
+.practice-copy h2{ margin-bottom: 24px; }
+.practice-copy ol{
+  margin-top: 32px; padding: 0; list-style: none;
+  display: grid; gap: 1px; background: var(--line);
+  border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+}
+.practice-copy ol li{
+  display: grid; grid-template-columns: 60px 1fr 80px;
+  align-items: center; gap: 18px;
+  padding: 18px 22px; background: var(--penumbra-2);
+}
+.practice-copy ol li .n{
+  font-family: var(--serif); font-style: italic; font-size: 32px;
+  color: var(--mint); letter-spacing: -.02em;
+}
+.practice-copy ol li b{
+  font-family: var(--serif); font-style: italic; font-weight: 400;
+  font-size: 22px; color: var(--bone); display: block; margin-bottom: 4px;
+}
+.practice-copy ol li small{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .25em;
+  color: var(--ink); text-transform: uppercase;
+}
+.practice-copy ol li p{ margin: 0; font-size: 13px; max-width: none; }
+
+/* ─────── Section: Field Notes (counters) ─────── */
+.fields{
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+}
+.field{
+  background: var(--penumbra-2); padding: 36px 28px; min-height: 220px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 18px;
+  transition: background .4s;
+}
+.field:hover{ background: #1d1530; }
+.field .label{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; color: var(--ink);
+}
+.field .value{
+  font-family: var(--serif); font-style: italic; font-weight: 300;
+  font-size: clamp(48px, 6vw, 84px); line-height: 1; letter-spacing: -.04em;
+  color: var(--bone);
+}
+.field .value sup{
+  font-size: .35em; vertical-align: super; color: var(--ink);
+  font-style: normal; font-family: var(--mono); letter-spacing: .15em;
+}
+.field .desc{ font-size: 13px; color: #b4a8bcb0; line-height: 1.55; }
+
+/* ─────── Footer ─────── */
+.footer{
+  padding: 96px clamp(28px, 5vw, 96px) 56px;
+  border-top: 1px solid var(--line-soft);
+  position: relative; z-index: 2;
+  display: grid; gap: 64px;
+}
+.footer-mark{
+  font-family: var(--serif); font-style: italic; font-weight: 300;
+  font-size: clamp(72px, 14vw, 220px);
+  line-height: .9; letter-spacing: -.04em; color: var(--bone);
+}
+.footer-mark em{
+  font-style: italic; color: transparent;
+  background: linear-gradient(180deg, var(--lavender), var(--rose));
+  -webkit-background-clip: text; background-clip: text;
+}
+.footer-grid{
+  display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 32px;
+  font-family: var(--mono); font-size: 11px; letter-spacing: .2em;
+  color: var(--bone-soft); text-transform: uppercase;
+}
+.footer-grid h4{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; color: var(--ink);
+  margin: 0 0 16px; font-weight: 400;
+}
+.footer-grid ul{ list-style: none; margin:0; padding:0; display: grid; gap: 8px; }
+.footer-grid a{ transition: color .3s; }
+.footer-grid a:hover{ color: var(--lavender); }
+.footer-foot{
+  display:flex; justify-content:space-between; gap: 16px; flex-wrap: wrap;
+  padding-top: 24px; border-top: 1px solid var(--line-soft);
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; color: var(--ink);
+}
+
+/* ─────── Modal ─────── */
+.modal-back{
+  position: fixed; inset: 0; z-index: 8000;
+  background: rgba(8,4,16,.7);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  display: grid; place-items: center;
+  opacity: 0; visibility: hidden;
+  transition: opacity .45s ease, visibility .45s ease;
+  padding: 36px;
+}
+.modal-back.is-open{ opacity: 1; visibility: visible; }
+.modal{
+  width: min(820px, 100%);
+  max-height: min(90vh, 800px);
+  overflow: auto;
+  border: 1px solid var(--line); border-radius: 18px;
+  background: linear-gradient(180deg, #1a1428, #0e0a1a);
+  padding: clamp(28px, 4vw, 56px);
+  position: relative;
+  transform: translateY(28px) scale(.98);
+  transition: transform .55s cubic-bezier(.2,.8,.2,1);
+}
+.modal-back.is-open .modal{ transform: translateY(0) scale(1); }
+.modal-close{
+  position: absolute; top: 20px; right: 20px;
+  width: 40px; height: 40px; border-radius: 50%;
+  border: 1px solid var(--line);
+  display: grid; place-items: center;
+  font-family: var(--mono); font-size: 14px; color: var(--bone);
+  transition: all .3s;
+}
+.modal-close:hover{ border-color: var(--rose); color: var(--rose); transform: rotate(90deg); }
+
+.modal .glyph-large{
+  width: 96px; height: 96px; margin-bottom: 24px;
+  border: 1px solid var(--line); border-radius: 50%;
+  display: grid; place-items: center; color: var(--lavender);
+}
+.modal h3{
+  font-family: var(--serif); font-style: italic; font-weight: 400;
+  font-size: clamp(36px, 5vw, 56px);
+  letter-spacing: -.02em; margin-bottom: 8px;
+}
+.modal .modal-meta{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; color: var(--ink);
+  display:flex; gap: 14px; flex-wrap:wrap; margin-bottom: 28px;
+}
+.modal .modal-meta b{ color: var(--bone); font-weight: 500; }
+.modal .modal-grid{
+  display: grid; grid-template-columns: 1fr 1fr; gap: 28px;
+  margin-top: 24px;
+}
+.modal .modal-grid > div h4{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; color: var(--ink);
+  margin: 0 0 8px; font-weight: 400;
+}
+.modal .modal-grid > div p{
+  font-size: 14px; line-height: 1.6; max-width: none;
+}
+.modal blockquote{
+  margin: 28px 0 0; padding: 24px;
+  border-left: 2px solid var(--lavender);
+  background: rgba(184,164,255,.04);
+  font-family: var(--serif); font-style: italic; font-size: 18px;
+  color: var(--bone); line-height: 1.5; border-radius: 0 8px 8px 0;
+}
+
+/* ─────── Reveal animation ─────── */
+[data-reveal]{
+  opacity: 0; transform: translateY(28px);
+  transition: opacity .9s cubic-bezier(.2,.8,.2,1), transform .9s cubic-bezier(.2,.8,.2,1);
+}
+[data-reveal].is-in{ opacity: 1; transform: none; }
+
+/* ─────── Mobile ─────── */
+@media (max-width: 1100px){
+  .hero-content{ grid-template-columns: 1fr; }
+  .hero-meta{ border-left: 0; border-top: 1px solid var(--line); padding: 24px 0 0; }
+  .stage-grid{ grid-template-columns: 1fr 1fr; }
+  .lab{ grid-template-columns: 1fr; }
+  .constellation{ grid-template-columns: 1fr; }
+  .const-stage{ border-right: 0; border-bottom: 1px solid var(--line); }
+  .practice{ grid-template-columns: 1fr; }
+  .fields{ grid-template-columns: 1fr 1fr; }
+  .atlas-grid{ grid-template-columns: 1fr 1fr; }
+  .footer-grid{ grid-template-columns: 1fr 1fr; }
+  .journal{ grid-template-columns: 1fr; }
+  .journal-input{ border-right: 0; border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 720px){
+  :root{ --nav-w: 0px; }
+  .rail{ display: none; }
+  .topbar{ left: 0; padding: 16px 20px; }
+  main{ margin-left: 0; }
+  section{ padding: 96px 20px; }
+  .section-head{ grid-template-columns: 1fr; }
+  .stage-grid, .fields, .atlas-grid{ grid-template-columns: 1fr; }
+  .modal .modal-grid{ grid-template-columns: 1fr; }
+  .hero-content{ padding: 24px 20px 36px; }
+  .hero-corner-tl, .hero-corner-tr, .hero-corner-br{ display: none; }
+  .footer{ padding: 64px 20px; }
+  .footer-grid{ grid-template-columns: 1fr 1fr; }
+}
+
+/* ─────── Audio toggle (topbar) ─────── */
+.audio-toggle{
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 8px 14px; margin-left: 18px;
+  border: 1px solid var(--line); border-radius: 999px;
+  color: var(--ink);
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; transition: all .35s ease;
+  vertical-align: middle;
+}
+.audio-toggle .eq{
+  display: inline-flex; gap: 2px; align-items: flex-end; height: 10px; width: 10px;
+}
+.audio-toggle .eq span{
+  display: block; width: 2px; height: 3px; background: currentColor; border-radius: 1px;
+}
+.audio-toggle.is-on{ color: var(--mint); border-color: var(--mint); }
+.audio-toggle.is-on .eq span{ animation: eqBounce .8s infinite ease-in-out; }
+.audio-toggle.is-on .eq span:nth-child(2){ animation-delay: .15s; }
+.audio-toggle.is-on .eq span:nth-child(3){ animation-delay: .3s; }
+.audio-toggle:hover{ color: var(--bone); border-color: var(--lavender); }
+@keyframes eqBounce{ 0%,100%{ height:3px } 50%{ height:10px } }
+
+/* ─────── "Play night" button ─────── */
+.hero-stage-pill .play-night{
+  border-left: 1px solid var(--line); margin-left: 4px; padding-left: 18px;
+  color: var(--mint);
+}
+.hero-stage-pill .play-night .arrow{
+  width: 0; height: 0; border-left: 6px solid currentColor;
+  border-top: 4px solid transparent; border-bottom: 4px solid transparent;
+  transition: all .3s;
+}
+.hero-stage-pill .play-night.is-on{ background: var(--mint); color: var(--void); border-left-color: var(--void); }
+.hero-stage-pill .play-night.is-on .arrow{
+  width: 8px; height: 8px; border: 0; background: currentColor;
+}
+.play-progress{
+  position: absolute; left: 0; right: 0; bottom: -10px; height: 1px;
+  background: var(--line); border-radius: 1px; overflow: hidden;
+  opacity: 0; transition: opacity .3s;
+}
+.hero-stage-pill.is-playing .play-progress{ opacity: 1; }
+.play-progress span{
+  display: block; height: 100%; width: 0%;
+  background: linear-gradient(90deg, var(--mint), var(--lavender));
+}
+
+/* ─────── Dream Journal (§07) ─────── */
+.journal{
+  display: grid; grid-template-columns: 1fr 1.1fr; gap: 0;
+  border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+  background: var(--penumbra-2);
+}
+.journal-input{
+  padding: 36px clamp(24px, 3vw, 48px);
+  background: var(--penumbra-2);
+  border-right: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 20px;
+}
+.journal-input h3{ font-size: 28px; margin: 0; }
+.journal-input textarea{
+  width: 100%; min-height: 150px; resize: vertical;
+  background: #0c0818; border: 1px solid var(--line);
+  border-radius: 10px; padding: 18px 20px;
+  color: var(--bone); font-family: var(--serif); font-style: italic;
+  font-size: 18px; line-height: 1.5; letter-spacing: -.01em;
+  outline: none; transition: border-color .35s, background .35s;
+}
+.journal-input textarea:focus{ border-color: var(--lavender); background: #100b1e; }
+.journal-input textarea::placeholder{ color: var(--ink); }
+.journal-input .journal-foot{
+  display:flex; justify-content:space-between; align-items:center; gap: 12px; flex-wrap: wrap;
+}
+.journal-btn{
+  padding: 12px 20px; border: 1px solid var(--mint); color: var(--mint);
+  border-radius: 999px; font-family: var(--mono); font-size: 10px;
+  letter-spacing: .3em; text-transform: uppercase; transition: all .35s;
+  background: transparent;
+}
+.journal-btn:hover{ background: var(--mint); color: var(--void); }
+.journal-btn:disabled{ opacity: .35; cursor: not-allowed; }
+.journal-btn.ghost{ border-color: var(--line); color: var(--ink); }
+.journal-btn.ghost:hover{ background: transparent; color: var(--rose); border-color: var(--rose); }
+.journal-meta{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .25em;
+  color: var(--ink); text-transform: uppercase;
+}
+.journal-meta b{ color: var(--bone); font-weight: 500; }
+.journal-stage{
+  position: relative; background: #0a0612; min-height: 480px;
+}
+.journal-stage canvas{ position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.journal-stage .hint{
+  position: absolute; left: 20px; bottom: 20px; right: 20px;
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; color: var(--ink);
+  display: flex; justify-content: space-between; gap: 12px;
+  pointer-events: none;
+}
+.journal-readout{
+  position: absolute; top: 22px; left: 22px; right: 22px;
+  display: flex; flex-direction: column; gap: 4px;
+  pointer-events: none;
+}
+.journal-readout .when{
+  font-family: var(--mono); font-size: 10px; letter-spacing: .3em;
+  text-transform: uppercase; color: var(--ink);
+}
+.journal-readout .text{
+  font-family: var(--serif); font-style: italic; font-size: 22px;
+  color: var(--bone); line-height: 1.35; letter-spacing: -.01em;
+  max-width: 360px; transition: opacity .4s;
+  opacity: 0;
+}
+.journal-readout .text.is-in{ opacity: 1; }
+
+/* Subtle film grain overlay */
+.grain{
+  position: fixed; inset: 0; z-index: 60; pointer-events: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.95 0 0 0 0 0.85 0 0 0 0 0.7 0 0 0 0.06 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  mix-blend-mode: overlay; opacity: .35;
+}
+</style>
+</head>
+<body>
+
+<!-- ─────── Loading veil ─────── -->
+<div id="veil" aria-hidden="true">
+  <div class="veil-inner">
+    <div class="veil-mark" id="veilMark">
+      <span>S</span><span>O</span><span>M</span><span>N</span><span>I</span><span>U</span><span>M</span>
+    </div>
+    <div class="veil-tag">
+      <span>Cartography of Sleep</span><i style="display:inline-block;width:22px;height:1px;background:#6B5B8A;opacity:.5"></i><span id="veilStatus">Loading harmonics</span>
+    </div>
+    <div class="veil-bar"><span id="veilFill"></span></div>
+    <div class="veil-pct" id="veilPct">000 / 100</div>
+  </div>
+</div>
+
+<!-- ─────── Custom cursor ─────── -->
+<div class="cursor" id="cursor"></div>
+<div class="cursor-dot" id="cursorDot"></div>
+
+<!-- ─────── Side rail ─────── -->
+<aside class="rail" aria-label="Section navigation">
+  <div class="rail-mark">SOMNIUM <em>·</em> 002</div>
+  <nav class="rail-dots" id="railDots">
+    <a class="rail-dot" data-target="hero">       01<span class="label">Threshold</span></a>
+    <a class="rail-dot" data-target="cycles">     02<span class="label">Architecture of a Night</span></a>
+    <a class="rail-dot" data-target="atlas">      03<span class="label">Atlas of Archetypes</span></a>
+    <a class="rail-dot" data-target="lab">        04<span class="label">Brainwave Laboratory</span></a>
+    <a class="rail-dot" data-target="constellation">05<span class="label">Constellation of Symbols</span></a>
+    <a class="rail-dot" data-target="practice">   06<span class="label">Lucid Practice</span></a>
+    <a class="rail-dot" data-target="journal">    07<span class="label">Dream Journal</span></a>
+    <a class="rail-dot" data-target="fields">     08<span class="label">Field Notes</span></a>
+    <a class="rail-dot" data-target="colophon">   09<span class="label">Colophon</span></a>
+  </nav>
+  <div class="rail-foot">
+    <span class="live-dot" aria-hidden="true"></span>
+    <span>Live</span>
+  </div>
+</aside>
+
+<!-- ─────── Top bar ─────── -->
+<div class="topbar">
+  <div class="topcrumb">
+    <span>Vol. 002</span><i></i>
+    <span><b>Cartography of Sleep</b></span>
+  </div>
+  <div class="clock">
+    <span id="clock">--:--:--</span> &nbsp; <span id="phase">N1 · Hypnagogia</span>
+    <button class="audio-toggle" id="audioToggle" aria-label="Toggle ambient soundscape">
+      <span class="eq" aria-hidden="true"><span></span><span></span><span></span></span>
+      <span id="audioLabel">Muted</span>
+    </button>
+  </div>
+</div>
+
+<!-- ─────── Background canvas ─────── -->
+<canvas id="bg-canvas" aria-hidden="true"></canvas>
+
+<main>
+
+<!-- ════════════════════════════════════════════════
+     §1 · HERO — THRESHOLD
+     ════════════════════════════════════════════════ -->
+<section id="hero">
+  <div class="hero-stage">
+    <div class="hero-canvas-wrap">
+      <canvas id="hero-canvas" aria-label="Interactive Dream Orb. Drag to rotate."></canvas>
+    </div>
+
+    <div class="hero-corner-tl"><span>SOMNIUM · No. 002</span><br/><span style="color:var(--bone)">An interactive atlas</span></div>
+    <div class="hero-corner-tr"><span>43° 06′ N</span><br/><span style="color:var(--bone)">Northern hemisphere · Spring</span></div>
+
+    <div class="hero-stage-pill" id="stagePill">
+      <button data-stage="N1"  class="is-active"><i class="dot" style="color:var(--rose)"></i>N1 · Hypnagogia</button>
+      <button data-stage="N2"><i class="dot" style="color:var(--bone)"></i>N2 · Spindle</button>
+      <button data-stage="N3"><i class="dot" style="color:var(--amber)"></i>N3 · Slow wave</button>
+      <button data-stage="REM"><i class="dot" style="color:var(--lavender)"></i>REM · Paradox</button>
+      <button class="play-night" id="playNightBtn"><i class="arrow"></i>Play night</button>
+      <span class="play-progress"><span id="playProgress"></span></span>
+    </div>
+
+    <div class="hero-content">
+      <div class="hero-title-wrap">
+        <div class="eyebrow"><span>§ 01 · Threshold</span></div>
+        <h1 class="hero-title">A cartography<br/>of <em>sleep.</em></h1>
+      </div>
+      <div class="hero-meta">
+        <div class="lede">Every night, your mind drifts through four climates of consciousness — each with its own weather, language, and dreams. SOMNIUM is a quiet field guide for travellers of the unlit hours.</div>
+        <div class="ks">
+          <div><b>4</b> sleep stages</div>
+          <div><b>~90<sup>min</sup></b> per cycle</div>
+          <div><b>1,460<sup>hrs</sup></b> dreamt yearly</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hero-corner-br">
+      <span>Scroll to descend</span>
+      <span class="scroll-line"></span>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════
+     §2 · ARCHITECTURE OF A NIGHT
+     ════════════════════════════════════════════════ -->
+<section id="cycles">
+  <div class="wrap">
+    <div class="section-num" data-reveal>§ 02 / 09</div>
+    <div class="section-head">
+      <div data-reveal>
+        <div class="eyebrow"><span>The Architecture of a Night</span></div>
+        <h2>Eight hours,<br/>traversed.</h2>
+      </div>
+      <div data-reveal>
+        <p class="lede">A typical night is not a single fall but a slow tide — four or five cycles, each ~90 minutes, oscillating between the deep amber of slow-wave sleep and the lavender flicker of REM.</p>
+      </div>
+    </div>
+
+    <div class="hypnogram" data-reveal>
+      <div class="hypno-head">
+        <h3>Hypnogram · 23:00 → 07:00</h3>
+        <div class="hypno-legend">
+          <span><i class="lg-rose"></i> N1</span>
+          <span><i class="lg-amber"></i> N3 / Slow wave</span>
+          <span><i class="lg-mint"></i> Awake</span>
+          <span><i class="lg-lav"></i> REM</span>
+        </div>
+      </div>
+      <svg class="hypno-svg" viewBox="0 0 1200 360" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="hypGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#B8A4FF" stop-opacity=".25"/>
+            <stop offset="100%" stop-color="#B8A4FF" stop-opacity="0"/>
+          </linearGradient>
+          <filter id="glow"><feGaussianBlur stdDeviation="2"/></filter>
+        </defs>
+        <!-- horizontal grid -->
+        <g stroke="#241b36" stroke-dasharray="2 4">
+          <line x1="60"  y1="60"  x2="1180" y2="60"/>
+          <line x1="60"  y1="120" x2="1180" y2="120"/>
+          <line x1="60"  y1="180" x2="1180" y2="180"/>
+          <line x1="60"  y1="240" x2="1180" y2="240"/>
+          <line x1="60"  y1="300" x2="1180" y2="300"/>
+        </g>
+        <!-- y labels -->
+        <g font-family="JetBrains Mono" font-size="10" fill="#6B5B8A" letter-spacing="2">
+          <text x="20" y="64">AWAKE</text>
+          <text x="20" y="124">REM</text>
+          <text x="20" y="184">N1</text>
+          <text x="20" y="244">N2</text>
+          <text x="20" y="304">N3</text>
+        </g>
+        <!-- x labels -->
+        <g font-family="JetBrains Mono" font-size="10" fill="#6B5B8A" letter-spacing="2">
+          <text x="60"  y="340">23:00</text>
+          <text x="200" y="340">00:00</text>
+          <text x="340" y="340">01:00</text>
+          <text x="480" y="340">02:00</text>
+          <text x="620" y="340">03:00</text>
+          <text x="760" y="340">04:00</text>
+          <text x="900" y="340">05:00</text>
+          <text x="1040" y="340">06:00</text>
+          <text x="1140" y="340">07:00</text>
+        </g>
+        <!-- area under curve -->
+        <path id="hypArea"
+          d="M60,60 L80,60 L100,180 L130,240 L180,300 L240,300 L260,240 L300,120 L340,120 L380,180 L420,240 L470,300 L530,300 L560,240 L590,120 L640,120 L680,180 L720,240 L770,300 L820,300 L840,240 L870,120 L920,120 L960,180 L1000,180 L1040,120 L1100,120 L1140,60 L1180,60 L1180,310 L60,310 Z"
+          fill="url(#hypGrad)" opacity="0"/>
+        <!-- main curve -->
+        <path id="hypLine"
+          d="M60,60 L80,60 L100,180 L130,240 L180,300 L240,300 L260,240 L300,120 L340,120 L380,180 L420,240 L470,300 L530,300 L560,240 L590,120 L640,120 L680,180 L720,240 L770,300 L820,300 L840,240 L870,120 L920,120 L960,180 L1000,180 L1040,120 L1100,120 L1140,60 L1180,60"
+          fill="none" stroke="#E8D5C4" stroke-width="1.4" stroke-linejoin="round"/>
+        <!-- REM highlight rectangles -->
+        <g fill="#B8A4FF" fill-opacity=".18">
+          <rect x="260" y="118" width="40" height="6"/>
+          <rect x="560" y="118" width="30" height="6"/>
+          <rect x="840" y="118" width="30" height="6"/>
+          <rect x="1100" y="58" width="40" height="6" fill="#5EEAD4" fill-opacity=".25"/>
+        </g>
+        <!-- moving cursor -->
+        <g id="hypCursor">
+          <line x1="60" y1="40" x2="60" y2="320" stroke="#B8A4FF" stroke-width="1" stroke-dasharray="2 3" opacity=".6"/>
+          <circle cx="60" cy="60" r="4" fill="#B8A4FF" filter="url(#glow)"/>
+          <circle cx="60" cy="60" r="2" fill="#fff"/>
+        </g>
+      </svg>
+      <div class="hypno-foot">
+        <span><b>4</b> cycles</span>
+        <span>Total REM <b>~98 min</b></span>
+        <span>Slow-wave dominant <b>first half</b></span>
+        <span>Dreams cluster <b>last third</b></span>
+      </div>
+    </div>
+
+    <div class="stage-grid">
+      <div class="stage-card" data-stage="N1" data-reveal>
+        <span class="num">N1 · 5%</span>
+        <h3><em style="font-style:italic">Hypnagogia</em></h3>
+        <p>The threshold. Muscles soften, breathing slows, and the world begins to misbehave — faces drift through the dark, sentences finish themselves in another voice.</p>
+        <div class="meta">
+          <div>Duration<b>1–7 min</b></div>
+          <div>Hue<b style="color:var(--rose)">Rose</b></div>
+        </div>
+      </div>
+      <div class="stage-card" data-stage="N2" data-reveal>
+        <span class="num">N2 · 45%</span>
+        <h3><em style="font-style:italic">Spindle</em></h3>
+        <p>The body folds inward. Sleep spindles and K-complexes rehearse the day; the mind catalogues, files, and quietly forgets what it must.</p>
+        <div class="meta">
+          <div>Duration<b>10–25 min</b></div>
+          <div>Hue<b style="color:var(--bone)">Bone</b></div>
+        </div>
+      </div>
+      <div class="stage-card" data-stage="N3" data-reveal>
+        <span class="num">N3 · 25%</span>
+        <h3><em style="font-style:italic">Slow Wave</em></h3>
+        <p>Delta waves, deep and oceanic. The body repairs itself — hormone, immunity, bone. To wake here is to wake into another country.</p>
+        <div class="meta">
+          <div>Duration<b>20–40 min</b></div>
+          <div>Hue<b style="color:var(--amber)">Amber</b></div>
+        </div>
+      </div>
+      <div class="stage-card" data-stage="REM" data-reveal>
+        <span class="num">REM · 25%</span>
+        <h3><em style="font-style:italic">Paradox</em></h3>
+        <p>The body, paralyzed; the mind, electric. Eyes flicker beneath the lid as the brain composes its private cinema — vivid, narrative, often haunting.</p>
+        <div class="meta">
+          <div>Duration<b>10–60 min</b></div>
+          <div>Hue<b style="color:var(--lavender)">Lavender</b></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════
+     §3 · ATLAS OF ARCHETYPES
+     ════════════════════════════════════════════════ -->
+<section id="atlas">
+  <div class="wrap">
+    <div class="section-num" data-reveal>§ 03 / 09</div>
+    <div class="section-head">
+      <div data-reveal>
+        <div class="eyebrow"><span>Atlas of Archetypes</span></div>
+        <h2>Nine recurring<br/>nocturnes.</h2>
+      </div>
+      <div data-reveal>
+        <p class="lede">Across cultures and centuries, the same dreams keep returning. Here is a small bestiary of the most insistent — each a doorway, each a question. Open one to descend further.</p>
+      </div>
+    </div>
+
+    <div class="atlas-grid" id="atlasGrid">
+      <!-- cards injected by JS -->
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════
+     §4 · BRAINWAVE LABORATORY
+     ════════════════════════════════════════════════ -->
+<section id="lab">
+  <div class="wrap">
+    <div class="section-num" data-reveal>§ 04 / 09</div>
+    <div class="section-head">
+      <div data-reveal>
+        <div class="eyebrow"><span>Brainwave Laboratory</span></div>
+        <h2>The frequencies<br/>of the unconscious.</h2>
+      </div>
+      <div data-reveal>
+        <p class="lede">Five overlapping rhythms compose every state of mind, from the slow groundswell of delta to the high lattice of gamma. Mix them yourself — find the signature of dream, focus, or flight.</p>
+      </div>
+    </div>
+
+    <div class="lab" data-reveal>
+      <div class="lab-screen">
+        <div class="lab-readout">
+          <div class="live"><i></i><span>Live · 256<b>hz</b></span></div>
+          <div style="margin-top:6px;">Channel <b>Fpz–Cz</b> · derivation <b>EEG</b></div>
+        </div>
+        <div class="lab-band">
+          <div>Composite <b id="bandComposite">resting · alpha</b></div>
+          <div style="margin-top:6px;">Amplitude <b id="bandAmp">42 µV</b></div>
+        </div>
+        <canvas id="oscilloscope"></canvas>
+      </div>
+      <div class="lab-controls">
+        <h3>Compose a state</h3>
+        <div class="band" data-band="delta">
+          <div class="band-head"><label><b>Δ Delta</b> · 0.5–4 Hz</label><span data-out="delta">0.30</span></div>
+          <input type="range" min="0" max="100" value="30" data-in="delta">
+        </div>
+        <div class="band" data-band="theta">
+          <div class="band-head"><label><b>Θ Theta</b> · 4–8 Hz</label><span data-out="theta">0.20</span></div>
+          <input type="range" min="0" max="100" value="20" data-in="theta">
+        </div>
+        <div class="band" data-band="alpha">
+          <div class="band-head"><label><b>Α Alpha</b> · 8–12 Hz</label><span data-out="alpha">0.65</span></div>
+          <input type="range" min="0" max="100" value="65" data-in="alpha">
+        </div>
+        <div class="band" data-band="beta">
+          <div class="band-head"><label><b>Β Beta</b> · 12–30 Hz</label><span data-out="beta">0.40</span></div>
+          <input type="range" min="0" max="100" value="40" data-in="beta">
+        </div>
+        <div class="band" data-band="gamma">
+          <div class="band-head"><label><b>Γ Gamma</b> · 30–80 Hz</label><span data-out="gamma">0.10</span></div>
+          <input type="range" min="0" max="100" value="10" data-in="gamma">
+        </div>
+        <div class="lab-presets" id="labPresets">
+          <button data-preset="rem"  class="is-active">REM dream</button>
+          <button data-preset="deep">Slow wave</button>
+          <button data-preset="lucid">Lucid</button>
+          <button data-preset="awake">Awake / focused</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════
+     §5 · CONSTELLATION OF SYMBOLS
+     ════════════════════════════════════════════════ -->
+<section id="constellation">
+  <div class="wrap">
+    <div class="section-num" data-reveal>§ 05 / 09</div>
+    <div class="section-head">
+      <div data-reveal>
+        <div class="eyebrow"><span>Constellation of Symbols</span></div>
+        <h2>A small sky<br/>of recurrent objects.</h2>
+      </div>
+      <div data-reveal>
+        <p class="lede">Twelve symbols that surface in the dream-record more than chance allows. Drag the constellation to rotate; touch a star to read its lineage.</p>
+      </div>
+    </div>
+
+    <div class="constellation" data-reveal>
+      <div class="const-stage">
+        <canvas id="constellation-canvas"></canvas>
+        <div class="const-hint"><i></i><span>Drag to rotate · click a star</span></div>
+      </div>
+      <div class="const-info" id="constInfo">
+        <div class="symbol-meta">Symbol · 03</div>
+        <div class="symbol-name" id="constName">The Stair</div>
+        <p id="constText">A staircase appearing without origin, sometimes ascending into mist, sometimes descending into water. Often read as ambition, transition, or the architecture of memory itself.</p>
+        <ul>
+          <li><b>First recorded</b><span id="constYear">c. 1885</span></li>
+          <li><b>Frequency</b><span id="constFreq">7.4%</span></li>
+          <li><b>Tone</b><span id="constTone">Anxious / aspirant</span></li>
+          <li><b>Companion</b><span id="constComp">The Threshold</span></li>
+        </ul>
+        <small class="note">Drawn from the SOMNIUM dream-record, n=12,408.</small>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════
+     §6 · LUCID PRACTICE
+     ════════════════════════════════════════════════ -->
+<section id="practice">
+  <div class="wrap">
+    <div class="section-num" data-reveal>§ 06 / 09</div>
+    <div class="section-head">
+      <div data-reveal>
+        <div class="eyebrow"><span>Lucid Practice</span></div>
+        <h2>A quiet door,<br/>before sleep.</h2>
+      </div>
+      <div data-reveal>
+        <p class="lede">The 4-7-8 breath, drawn from pranayama by Andrew Weil — a small ritual to settle the body and prime the threshold. Press <i style="color:var(--mint)">Begin</i> and follow the ring.</p>
+      </div>
+    </div>
+
+    <div class="practice" data-reveal>
+      <div>
+        <div class="practice-stage">
+          <svg viewBox="0 0 400 400" id="breathRing" aria-hidden="true">
+            <defs>
+              <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%"  stop-color="#5EEAD4"/>
+                <stop offset="50%" stop-color="#B8A4FF"/>
+                <stop offset="100%" stop-color="#FF8AAE"/>
+              </linearGradient>
+              <radialGradient id="ringHalo" cx="50%" cy="50%" r="50%">
+                <stop offset="0%"  stop-color="#5EEAD4" stop-opacity=".24"/>
+                <stop offset="100%" stop-color="#5EEAD4" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <circle cx="200" cy="200" r="170" fill="url(#ringHalo)" id="breathHalo"/>
+            <circle cx="200" cy="200" r="150" fill="none" stroke="#241b36" stroke-width="1"/>
+            <circle cx="200" cy="200" r="150" fill="none" stroke="url(#ringGrad)" stroke-width="2"
+              stroke-dasharray="942" stroke-dashoffset="942" id="breathArc" transform="rotate(-90 200 200)"/>
+            <circle cx="200" cy="200" r="60"  fill="none" stroke="#241b36" stroke-width="1" id="breathInner"/>
+          </svg>
+          <div class="breath-label">
+            <span class="phase" id="breathPhase">Press begin</span>
+            <span class="count" id="breathCount">4-7-8</span>
+          </div>
+        </div>
+        <div class="breath-controls">
+          <button id="breathBtn">Begin</button>
+          <button id="breathReset" style="border:0">Reset</button>
+          <span class="breath-meta">cycle <b id="breathCycle" style="color:var(--bone)">0/4</b></span>
+        </div>
+      </div>
+      <div class="practice-copy">
+        <h3>The 4-7-8</h3>
+        <p>Inhale through the nose, hold the breath at the top, exhale gently through the mouth. Repeat four times. The numerical ratio matters less than the soft, even attention you bring to it.</p>
+        <ol>
+          <li><span class="n">4</span><div><b>Inhale</b><p>Through the nose. Belly first, then chest.</p></div><small>seconds</small></li>
+          <li><span class="n">7</span><div><b>Hold</b><p>At the top of the breath. Soft jaw, soft eyes.</p></div><small>seconds</small></li>
+          <li><span class="n">8</span><div><b>Exhale</b><p>Slowly through the mouth, lips slightly parted.</p></div><small>seconds</small></li>
+          <li><span class="n">×4</span><div><b>Repeat</b><p>Four cycles before you let the practice dissolve.</p></div><small>cycles</small></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════
+     §7 · DREAM JOURNAL (private constellation)
+     ════════════════════════════════════════════════ -->
+<section id="journal">
+  <div class="wrap">
+    <div class="section-num" data-reveal>§ 07 / 09</div>
+    <div class="section-head">
+      <div data-reveal>
+        <div class="eyebrow"><span>Dream Journal</span></div>
+        <h2>What did you<br/>dream, last?</h2>
+      </div>
+      <div data-reveal>
+        <p class="lede">Write a fragment — a single image, a phrase, a colour. It becomes a star in your private constellation, kept only in this browser. Nothing leaves.</p>
+      </div>
+    </div>
+
+    <div class="journal" data-reveal>
+      <div class="journal-input">
+        <h3><em style="font-style:italic">A fragment</em></h3>
+        <textarea id="journalText" placeholder="A small room, and inside it, the sea — and I was not afraid."
+                  maxlength="240" spellcheck="false"></textarea>
+        <div class="journal-foot">
+          <button class="journal-btn" id="journalSave">Add to sky</button>
+          <span class="journal-meta">Stored locally · <b id="journalCount">0</b> entries</span>
+          <button class="journal-btn ghost" id="journalClear" title="Remove all entries from this browser">Clear sky</button>
+        </div>
+        <small class="note">Entries are kept in <code style="font-family:var(--mono); font-size:11px; color:var(--bone-soft)">localStorage</code> on your device and never transmitted.</small>
+      </div>
+      <div class="journal-stage">
+        <canvas id="journal-canvas"></canvas>
+        <div class="journal-readout">
+          <span class="when" id="journalWhen"></span>
+          <div class="text" id="journalRead"></div>
+        </div>
+        <div class="hint">
+          <span>Click a star to re-read</span>
+          <span id="journalHint">Your sky begins empty</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════
+     §8 · FIELD NOTES (counters)
+     ════════════════════════════════════════════════ -->
+<section id="fields">
+  <div class="wrap">
+    <div class="section-num" data-reveal>§ 08 / 09</div>
+    <div class="section-head">
+      <div data-reveal>
+        <div class="eyebrow"><span>Field Notes</span></div>
+        <h2>What we know,<br/>roughly.</h2>
+      </div>
+      <div data-reveal>
+        <p class="lede">A small ledger of measured things — the parts of sleep that yield to instruments, leaving the rest to be sung about.</p>
+      </div>
+    </div>
+
+    <div class="fields" data-reveal>
+      <div class="field">
+        <span class="label">Years asleep · in a life</span>
+        <span class="value" data-counter data-to="26" data-suffix="<sup>yrs</sup>">0<sup>yrs</sup></span>
+        <span class="desc">Of the average eighty.</span>
+      </div>
+      <div class="field">
+        <span class="label">Dreams forgotten · per night</span>
+        <span class="value" data-counter data-to="95" data-suffix="<sup>%</sup>">0<sup>%</sup></span>
+        <span class="desc">Within ten minutes of waking.</span>
+      </div>
+      <div class="field">
+        <span class="label">Lucid dreamers · ever</span>
+        <span class="value" data-counter data-to="55" data-suffix="<sup>%</sup>">0<sup>%</sup></span>
+        <span class="desc">At least once in their lives.</span>
+      </div>
+      <div class="field">
+        <span class="label">REM cycles · per week</span>
+        <span class="value" data-counter data-to="35" data-suffix="<sup>×</sup>">0<sup>×</sup></span>
+        <span class="desc">Five per night, give or take.</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════
+     §8 · COLOPHON
+     ════════════════════════════════════════════════ -->
+<footer class="footer" id="colophon">
+  <div class="wrap">
+    <div class="section-num" data-reveal>§ 09 / 09</div>
+    <div class="footer-mark" data-reveal>Sleep<br/>well, <em>traveller.</em></div>
+    <div class="footer-grid">
+      <div>
+        <h4>Volume</h4>
+        <ul>
+          <li>SOMNIUM No. 002</li>
+          <li>Vernal edition · 2025</li>
+          <li>Printed on light</li>
+        </ul>
+      </div>
+      <div>
+        <h4>Sources</h4>
+        <ul>
+          <li>Hobson · Dreaming</li>
+          <li>Walker · Why we sleep</li>
+          <li>Jung · Archetypes</li>
+          <li>Bachelard · Reverie</li>
+        </ul>
+      </div>
+      <div>
+        <h4>Built with</h4>
+        <ul>
+          <li>Three.js shaders</li>
+          <li>GSAP timelines</li>
+          <li>Hand-rolled SVG</li>
+          <li>WebGL particles</li>
+        </ul>
+      </div>
+      <div>
+        <h4>Colophon</h4>
+        <ul>
+          <li>Fraunces · display</li>
+          <li>Inter · body</li>
+          <li>JetBrains Mono · numerals</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-foot">
+      <span>© SOMNIUM · printed in the dark</span>
+      <span>An interactive essay</span>
+      <span>↑ Return to threshold</span>
+    </div>
+  </div>
+</footer>
+
+</main>
+
+<!-- ─────── Modal ─────── -->
+<div class="modal-back" id="modal" role="dialog" aria-modal="true" aria-hidden="true">
+  <article class="modal" id="modalInner">
+    <button class="modal-close" id="modalClose" aria-label="Close">×</button>
+    <div class="glyph-large" id="modalGlyph"></div>
+    <h3 id="modalTitle">The Falling</h3>
+    <div class="modal-meta">
+      <span>Archetype · <b id="modalIndex">01</b></span>
+      <span>Frequency · <b id="modalFreq">38%</b></span>
+      <span>Stage · <b id="modalStage">N1 · Hypnagogia</b></span>
+    </div>
+    <p id="modalLead" class="lede" style="font-size:18px;"></p>
+    <div class="modal-grid">
+      <div><h4>Lineage</h4><p id="modalLineage"></p></div>
+      <div><h4>Reading</h4><p id="modalReading"></p></div>
+    </div>
+    <blockquote id="modalQuote"></blockquote>
+  </article>
+</div>
+
+<div class="grain" aria-hidden="true"></div>
+
+<!-- ─────── Libraries ─────── -->
+<script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+
+<script>
+/* ═════════════════════════════════════════════════════════════
+   SOMNIUM · client app
+   ═════════════════════════════════════════════════════════════ */
+(() => {
+  const $  = (s, c=document) => c.querySelector(s);
+  const $$ = (s, c=document) => Array.from(c.querySelectorAll(s));
+  const lerp = (a,b,t) => a + (b-a) * t;
+  const clamp = (v,a,b) => Math.max(a, Math.min(b,v));
+
+  gsap.registerPlugin(ScrollTrigger);
+
+  /* ─── Stage palette (drives orb + UI) ───────────────────── */
+  const STAGES = {
+    N1:  { name: 'N1 · Hypnagogia',  color: 0xFF8AAE, accent: '#FF8AAE', noise: 0.65, speed: 0.35, particle: 0xFFB6CB, freq: 'theta', amp: 0.65 },
+    N2:  { name: 'N2 · Spindle',     color: 0xE8D5C4, accent: '#E8D5C4', noise: 0.42, speed: 0.22, particle: 0xE8D5C4, freq: 'spindle', amp: 0.45 },
+    N3:  { name: 'N3 · Slow wave',   color: 0xF4B860, accent: '#F4B860', noise: 0.30, speed: 0.10, particle: 0xF4B860, freq: 'delta', amp: 0.30 },
+    REM: { name: 'REM · Paradox',    color: 0xB8A4FF, accent: '#B8A4FF', noise: 1.10, speed: 0.55, particle: 0xC9B8FF, freq: 'mixed', amp: 0.85 },
+  };
+  let activeStage = 'N1';
+
+  /* ═════════════════════════════════════════════════════════
+     A · CUSTOM CURSOR
+     ═════════════════════════════════════════════════════════ */
+  const cursor = $('#cursor'), cursorDot = $('#cursorDot');
+  const cur = { x: innerWidth/2, y: innerHeight/2, tx: 0, ty: 0 };
+  addEventListener('mousemove', e => { cur.tx = e.clientX; cur.ty = e.clientY; });
+  (function tick(){
+    cur.x = lerp(cur.x, cur.tx, 0.18);
+    cur.y = lerp(cur.y, cur.ty, 0.18);
+    cursor.style.transform = `translate(${cur.x}px, ${cur.y}px) translate(-50%,-50%)`;
+    cursorDot.style.transform = `translate(${cur.tx}px, ${cur.ty}px) translate(-50%,-50%)`;
+    requestAnimationFrame(tick);
+  })();
+  document.addEventListener('mouseover', e => {
+    const t = e.target;
+    if (t.closest('a,button,.atlas-card,.stage-card,.rail-dot,input[type=range]')) {
+      cursor.classList.add('is-hover');
+    }
+  });
+  document.addEventListener('mouseout', e => {
+    const t = e.target;
+    if (t.closest('a,button,.atlas-card,.stage-card,.rail-dot,input[type=range]')) {
+      cursor.classList.remove('is-hover');
+    }
+  });
+
+  /* ═════════════════════════════════════════════════════════
+     B · LOADING VEIL
+     ═════════════════════════════════════════════════════════ */
+  const veil = $('#veil'), veilFill = $('#veilFill'), veilPct = $('#veilPct'), veilStatus = $('#veilStatus');
+  const veilSpans = $$('#veilMark span');
+  veilSpans.forEach((s,i) => {
+    gsap.to(s, { opacity: 1, y: 0, filter: 'blur(0px)', duration: 1, delay: 0.05 * i, ease: 'expo.out' });
+  });
+  let veilProgress = 0;
+  const veilMessages = [
+    'Loading harmonics', 'Threading shaders', 'Composing sleep',
+    'Mapping symbols', 'Tuning oscillators', 'Opening the door'
+  ];
+  const veilInt = setInterval(() => {
+    veilProgress = Math.min(100, veilProgress + 4 + Math.random()*6);
+    veilFill.style.width = veilProgress + '%';
+    veilPct.textContent = String(Math.floor(veilProgress)).padStart(3,'0') + ' / 100';
+    veilStatus.textContent = veilMessages[Math.min(veilMessages.length-1, Math.floor(veilProgress/18))];
+    if (veilProgress >= 100) {
+      clearInterval(veilInt);
+      setTimeout(() => {
+        veil.classList.add('is-gone');
+        gsap.from('.hero-title', { y: 100, opacity: 0, duration: 1.4, ease: 'expo.out' });
+        gsap.from('.hero-meta', { y: 40, opacity: 0, duration: 1.4, delay: .25, ease: 'expo.out' });
+        gsap.from('.hero-stage-pill', { y: 30, opacity: 0, duration: 1.2, delay: .5, ease: 'expo.out' });
+        gsap.from('.hero-corner-tl, .hero-corner-tr, .hero-corner-br', { opacity: 0, duration: 1.4, delay: .8, ease: 'power2.out' });
+        gsap.from('.rail, .topbar', { opacity: 0, duration: 1.4, delay: .6, ease: 'power2.out' });
+      }, 500);
+    }
+  }, 90);
+
+  /* ═════════════════════════════════════════════════════════
+     C · CLOCK
+     ═════════════════════════════════════════════════════════ */
+  const clockEl = $('#clock'), phaseEl = $('#phase');
+  setInterval(() => {
+    const d = new Date();
+    clockEl.textContent = `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`;
+    phaseEl.textContent = STAGES[activeStage].name;
+  }, 1000);
+
+  /* ═════════════════════════════════════════════════════════
+     D · BACKGROUND THREE.JS — drifting particles
+     ═════════════════════════════════════════════════════════ */
+  (function bgScene(){
+    const canvas = $('#bg-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.setSize(innerWidth, innerHeight, false);
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 1000);
+    camera.position.z = 50;
+
+    const N = 500;
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(N*3);
+    const seed = new Float32Array(N);
+    for (let i=0;i<N;i++){
+      const r = 60 * Math.cbrt(Math.random());
+      const theta = Math.random()*Math.PI*2;
+      const phi = Math.acos(2*Math.random()-1);
+      pos[i*3]   = r * Math.sin(phi) * Math.cos(theta);
+      pos[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+      pos[i*3+2] = r * Math.cos(phi);
+      seed[i] = Math.random();
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
+
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime:   { value: 0 },
+        uPixel:  { value: renderer.getPixelRatio() },
+        uColorA: { value: new THREE.Color(0xB8A4FF) },
+        uColorB: { value: new THREE.Color(0xFF8AAE) },
+      },
+      vertexShader: `
+        attribute float seed;
+        uniform float uTime;
+        uniform float uPixel;
+        varying float vAlpha;
+        varying float vSeed;
+        void main(){
+          vSeed = seed;
+          vec3 p = position;
+          float t = uTime * (0.05 + seed * 0.15);
+          p.x += sin(t + seed*6.28) * 1.6;
+          p.y += cos(t*0.8 + seed*3.14) * 1.6;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_PointSize = (0.6 + seed*1.4) * uPixel * (60.0 / -mv.z);
+          gl_Position = projectionMatrix * mv;
+          vAlpha = 0.06 + seed*0.18;
+        }`,
+      fragmentShader: `
+        varying float vAlpha;
+        varying float vSeed;
+        uniform vec3 uColorA;
+        uniform vec3 uColorB;
+        void main(){
+          vec2 uv = gl_PointCoord - 0.5;
+          float d = length(uv);
+          if (d > 0.5) discard;
+          float a = smoothstep(0.5, 0.0, d) * vAlpha;
+          vec3 c = mix(uColorA, uColorB, vSeed);
+          gl_FragColor = vec4(c, a);
+        }`
+    });
+    const points = new THREE.Points(geo, mat);
+    scene.add(points);
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight, false);
+    });
+
+    const start = performance.now();
+    (function loop(){
+      const t = (performance.now()-start)/1000;
+      mat.uniforms.uTime.value = t;
+      points.rotation.y = t * 0.015;
+      points.rotation.x = Math.sin(t*0.05) * 0.1;
+      // Slowly tilt color by stage
+      const stage = STAGES[activeStage];
+      mat.uniforms.uColorA.value.lerp(new THREE.Color(stage.color), 0.02);
+      renderer.render(scene, camera);
+      requestAnimationFrame(loop);
+    })();
+  })();
+
+  /* ═════════════════════════════════════════════════════════
+     E · HERO DREAM ORB — shader-displaced ico + particles
+     ═════════════════════════════════════════════════════════ */
+  (function heroOrb(){
+    const canvas = $('#hero-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+
+    function size(){
+      const r = canvas.parentElement.getBoundingClientRect();
+      renderer.setSize(r.width, r.height, false);
+      camera.aspect = r.width / r.height;
+      camera.updateProjectionMatrix();
+    }
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+    camera.position.set(0, 0, 6.5);
+
+    /* --- Orb --- */
+    const orbGeo = new THREE.IcosahedronGeometry(1.6, 24);
+    const orbMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime:    { value: 0 },
+        uNoise:   { value: 0.65 },
+        uSpeed:   { value: 0.35 },
+        uColorA:  { value: new THREE.Color(0xFF8AAE) },
+        uColorB:  { value: new THREE.Color(0xB8A4FF) },
+        uColorC:  { value: new THREE.Color(0x0A0612) },
+        uPointer: { value: new THREE.Vector2(0,0) },
+      },
+      vertexShader: `
+        uniform float uTime;
+        uniform float uNoise;
+        uniform float uSpeed;
+        varying vec3 vNormal;
+        varying vec3 vPos;
+        varying float vDisp;
+
+        // Classic 3D simplex noise — Stefan Gustavson
+        vec4 permute(vec4 x){ return mod(((x*34.0)+1.0)*x, 289.0); }
+        vec4 taylorInvSqrt(vec4 r){ return 1.79284291400159 - 0.85373472095314 * r; }
+        float snoise(vec3 v){
+          const vec2 C = vec2(1.0/6.0, 1.0/3.0);
+          const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+          vec3 i = floor(v + dot(v, C.yyy));
+          vec3 x0 = v - i + dot(i, C.xxx);
+          vec3 g = step(x0.yzx, x0.xyz);
+          vec3 l = 1.0 - g;
+          vec3 i1 = min(g.xyz, l.zxy);
+          vec3 i2 = max(g.xyz, l.zxy);
+          vec3 x1 = x0 - i1 + C.xxx;
+          vec3 x2 = x0 - i2 + C.yyy;
+          vec3 x3 = x0 - D.yyy;
+          i = mod(i, 289.0);
+          vec4 p = permute(permute(permute(
+                    i.z + vec4(0.0, i1.z, i2.z, 1.0))
+                  + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+                  + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+          float n_ = 1.0/7.0;
+          vec3 ns = n_ * D.wyz - D.xzx;
+          vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+          vec4 x_ = floor(j * ns.z);
+          vec4 y_ = floor(j - 7.0 * x_);
+          vec4 x = x_ *ns.x + ns.yyyy;
+          vec4 y = y_ *ns.x + ns.yyyy;
+          vec4 h = 1.0 - abs(x) - abs(y);
+          vec4 b0 = vec4(x.xy, y.xy);
+          vec4 b1 = vec4(x.zw, y.zw);
+          vec4 s0 = floor(b0)*2.0 + 1.0;
+          vec4 s1 = floor(b1)*2.0 + 1.0;
+          vec4 sh = -step(h, vec4(0.0));
+          vec4 a0 = b0.xzyw + s0.xzyw*sh.xxyy;
+          vec4 a1 = b1.xzyw + s1.xzyw*sh.zzww;
+          vec3 p0 = vec3(a0.xy, h.x);
+          vec3 p1 = vec3(a0.zw, h.y);
+          vec3 p2 = vec3(a1.xy, h.z);
+          vec3 p3 = vec3(a1.zw, h.w);
+          vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2,p2), dot(p3,p3)));
+          p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+          vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+          m = m*m;
+          return 42.0 * dot(m*m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
+        }
+
+        void main(){
+          float t = uTime * uSpeed;
+          float n = 0.0;
+          n += snoise(position*0.9 + vec3(t*0.6, t*0.4, t*0.2)) * 0.55;
+          n += snoise(position*1.8 + vec3(-t*0.3, t*0.7, t*0.5)) * 0.30;
+          n += snoise(position*3.6 + vec3(t*0.2, -t*0.5, t*0.9)) * 0.15;
+          float disp = n * uNoise;
+          vec3 newPos = position + normal * disp;
+          vDisp = disp;
+          vNormal = normalMatrix * normal;
+          vPos = newPos;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(newPos, 1.0);
+        }`,
+      fragmentShader: `
+        uniform vec3 uColorA;
+        uniform vec3 uColorB;
+        uniform vec3 uColorC;
+        uniform vec2 uPointer;
+        varying vec3 vNormal;
+        varying float vDisp;
+        void main(){
+          vec3 n = normalize(vNormal);
+          float fres = pow(1.0 - abs(n.z), 2.0);
+          vec3 col = mix(uColorA, uColorB, smoothstep(-0.4, 0.6, vDisp));
+          col = mix(col, uColorC, smoothstep(0.0, 1.0, fres*0.6));
+          col += fres * 0.6 * mix(uColorA, uColorB, 0.5);
+          // Pointer-follow specular: treat uPointer (NDC-ish) as a light direction
+          vec3 lightDir = normalize(vec3(uPointer.x * 1.4, uPointer.y * 1.1, 0.9));
+          float spec = pow(max(dot(n, lightDir), 0.0), 18.0);
+          col += spec * 0.85 * mix(vec3(1.0), uColorB, 0.35);
+          float soft = pow(max(dot(n, lightDir), 0.0), 2.5);
+          col += soft * 0.12 * uColorA;
+          col *= 0.95;
+          gl_FragColor = vec4(col, 1.0);
+        }`,
+      side: THREE.FrontSide,
+    });
+    const orb = new THREE.Mesh(orbGeo, orbMat);
+    scene.add(orb);
+
+    /* --- Inner core wireframe --- */
+    const innerGeo = new THREE.IcosahedronGeometry(0.85, 1);
+    const innerMat = new THREE.MeshBasicMaterial({ wireframe: true, color: 0xE8D5C4, transparent: true, opacity: 0.18 });
+    const innerMesh = new THREE.Mesh(innerGeo, innerMat);
+    scene.add(innerMesh);
+
+    /* --- Particle vortex --- */
+    const PN = 1100;
+    const pGeo = new THREE.BufferGeometry();
+    const pPos = new Float32Array(PN*3);
+    const pSeed = new Float32Array(PN);
+    for (let i=0;i<PN;i++){
+      const r = 1.9 + Math.random()*1.6;
+      const theta = Math.random()*Math.PI*2;
+      const phi = Math.acos(2*Math.random()-1);
+      pPos[i*3]   = r * Math.sin(phi) * Math.cos(theta);
+      pPos[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+      pPos[i*3+2] = r * Math.cos(phi);
+      pSeed[i] = Math.random();
+    }
+    pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+    pGeo.setAttribute('seed',     new THREE.BufferAttribute(pSeed, 1));
+
+    const pMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime:   { value: 0 },
+        uColor:  { value: new THREE.Color(0xFFB6CB) },
+        uPixel:  { value: renderer.getPixelRatio() },
+        uSpeed:  { value: 0.35 },
+      },
+      vertexShader: `
+        attribute float seed;
+        uniform float uTime;
+        uniform float uPixel;
+        uniform float uSpeed;
+        varying float vAlpha;
+        void main(){
+          vec3 p = position;
+          float t = uTime * (0.4 + seed * 0.6) * uSpeed;
+          // swirl around y
+          float ang = t + seed * 6.2831;
+          float c = cos(ang), s = sin(ang);
+          p.xz = mat2(c, -s, s, c) * p.xz;
+          p.y += sin(t*0.6 + seed*3.14) * 0.25;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_PointSize = (0.7 + seed*1.5) * uPixel * (38.0 / -mv.z);
+          gl_Position = projectionMatrix * mv;
+          vAlpha = 0.10 + seed*0.32;
+        }`,
+      fragmentShader: `
+        varying float vAlpha;
+        uniform vec3 uColor;
+        void main(){
+          vec2 uv = gl_PointCoord - 0.5;
+          float d = length(uv);
+          if (d > 0.5) discard;
+          float a = smoothstep(0.5, 0.0, d) * vAlpha;
+          gl_FragColor = vec4(uColor, a);
+        }`
+    });
+    const particles = new THREE.Points(pGeo, pMat);
+    scene.add(particles);
+
+    /* --- Lights (for the wireframe inner only) --- */
+    scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+
+    /* --- Drag rotation --- */
+    let drag = false, lx=0, ly=0;
+    const rot = { x: 0, y: 0, tx: 0, ty: 0 };
+    const ptrTarget = { x: 0, y: 0 };
+    canvas.addEventListener('pointerdown', e => { drag = true; lx = e.clientX; ly = e.clientY; cursor.classList.add('is-drag'); });
+    addEventListener('pointerup',   () => { drag = false; cursor.classList.remove('is-drag'); });
+    addEventListener('pointermove', e => {
+      // Pointer NDC for orb specular (smoothed in render loop)
+      ptrTarget.x = (e.clientX / innerWidth)  * 2 - 1;
+      ptrTarget.y = -((e.clientY / innerHeight) * 2 - 1);
+      if (!drag) return;
+      rot.ty += (e.clientX - lx) * 0.005;
+      rot.tx += (e.clientY - ly) * 0.005;
+      lx = e.clientX; ly = e.clientY;
+    });
+    window.__ptrTarget = ptrTarget;
+
+    /* --- Stage transitions --- */
+    function applyStage(key){
+      const s = STAGES[key];
+      gsap.to(orbMat.uniforms.uNoise, { value: s.noise, duration: 1.6, ease: 'power3.inOut' });
+      gsap.to(orbMat.uniforms.uSpeed, { value: s.speed, duration: 1.6, ease: 'power3.inOut' });
+      gsap.to(pMat.uniforms.uSpeed,   { value: s.speed, duration: 1.6, ease: 'power3.inOut' });
+      const colA = new THREE.Color(s.color);
+      const colB = new THREE.Color(key === 'REM' ? 0xFF8AAE : key === 'N3' ? 0xFFD8A0 : key === 'N2' ? 0xB8A4FF : 0xB8A4FF);
+      gsap.to(orbMat.uniforms.uColorA.value, { r: colA.r, g: colA.g, b: colA.b, duration: 1.4, ease:'power2.out' });
+      gsap.to(orbMat.uniforms.uColorB.value, { r: colB.r, g: colB.g, b: colB.b, duration: 1.4, ease:'power2.out' });
+      const colP = new THREE.Color(s.particle);
+      gsap.to(pMat.uniforms.uColor.value, { r: colP.r, g: colP.g, b: colP.b, duration: 1.4, ease:'power2.out' });
+    }
+    window.__applyStage = applyStage; // expose for nav
+
+    addEventListener('resize', size); size();
+
+    const start = performance.now();
+    (function loop(){
+      const t = (performance.now()-start)/1000;
+      orbMat.uniforms.uTime.value = t;
+      pMat.uniforms.uTime.value = t;
+      const pu = orbMat.uniforms.uPointer.value;
+      pu.x = lerp(pu.x, ptrTarget.x, 0.06);
+      pu.y = lerp(pu.y, ptrTarget.y, 0.06);
+      rot.x = lerp(rot.x, rot.tx, 0.08);
+      rot.y = lerp(rot.y, rot.ty, 0.08);
+      orb.rotation.y = rot.y + t * 0.05;
+      orb.rotation.x = rot.x + Math.sin(t*0.3) * 0.05;
+      innerMesh.rotation.y = -rot.y * 0.6 + t * 0.08;
+      innerMesh.rotation.x = -rot.x * 0.6;
+      particles.rotation.y = t * 0.02;
+      particles.rotation.x = Math.sin(t*0.1) * 0.05;
+      renderer.render(scene, camera);
+      requestAnimationFrame(loop);
+    })();
+  })();
+
+  /* ═════════════════════════════════════════════════════════
+     F · STAGE PILL → applies stage globally
+     ═════════════════════════════════════════════════════════ */
+  $$('#stagePill button[data-stage]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      $$('#stagePill button[data-stage]').forEach(b => b.classList.remove('is-active'));
+      btn.classList.add('is-active');
+      activeStage = btn.dataset.stage;
+      window.__applyStage && window.__applyStage(activeStage);
+      // also drive lab preset subtly
+      const map = { N1:'rem', N2:'awake', N3:'deep', REM:'rem' };
+    });
+  });
+
+  /* ═════════════════════════════════════════════════════════
+     G · HYPNOGRAM scroll-driven cursor
+     ═════════════════════════════════════════════════════════ */
+  (function hypno(){
+    const path = $('#hypLine');
+    const cursorG = $('#hypCursor');
+    const area = $('#hypArea');
+    if (!path) return;
+    const len = path.getTotalLength();
+    path.style.strokeDasharray = len;
+    path.style.strokeDashoffset = len;
+
+    ScrollTrigger.create({
+      trigger: '.hypnogram',
+      start: 'top 80%',
+      end:   'bottom 30%',
+      scrub: 0.6,
+      onUpdate: self => {
+        const p = self.progress;
+        path.style.strokeDashoffset = String(len * (1 - p));
+        area.setAttribute('opacity', String(p));
+        const pt = path.getPointAtLength(len * p);
+        cursorG.querySelector('line').setAttribute('x1', pt.x);
+        cursorG.querySelector('line').setAttribute('x2', pt.x);
+        const circles = cursorG.querySelectorAll('circle');
+        circles.forEach(c => { c.setAttribute('cx', pt.x); c.setAttribute('cy', pt.y); });
+      }
+    });
+  })();
+
+  /* ═════════════════════════════════════════════════════════
+     H · ATLAS — cards + modal
+     ═════════════════════════════════════════════════════════ */
+  const ARCH = [
+    {
+      i: '01', title: 'The Falling',
+      blurb: 'A sudden weightlessness — the floor undone. A jolt that pretends to wake you.',
+      glyph: glyphFalling,
+      freq: '38%', stage: 'N1 · Hypnagogia',
+      lead: 'The most common dream in the world is also the briefest: a half-second of nothing beneath you, and then nothing at all. Sleep researchers call it a hypnic jerk; mythologists, the descent.',
+      lineage: 'In Babylonian dream-tablets, the falling dreamer is judged. In Augustine, they fall toward grace. In modern catalogues, falling is overwhelmingly read as a loss of control — work, marriage, footing.',
+      reading: 'Often arrives at the threshold of N1, when the body misreads its own relaxation as collapse. Try, on those nights, to fall on purpose. The dream forgives what it cannot frighten.',
+      quote: '"And so I fell. And falling, found I had been already falling for some time."'
+    },
+    {
+      i: '02', title: 'The Stair',
+      blurb: 'A staircase without origin, ascending into mist or descending into water.',
+      glyph: glyphStair,
+      freq: '7.4%', stage: 'N2 / REM',
+      lead: 'Stairs are the architecture of memory. They appear most often in transition years: a leaving, a beginning, a slow undoing of who you were.',
+      lineage: 'The medieval stair-dream is a ladder of virtues. In Bachelard, the stair is the very form of reverie: each step a stanza, each landing a held breath.',
+      reading: 'Note the direction. Ascending stairs trend hopeful and effortful; descending stairs trend reflective. Stairs that turn back on themselves often appear before a decision.',
+      quote: '"The dreamer climbs not to arrive, but to know that arrival was a possibility."'
+    },
+    {
+      i: '03', title: 'The Water',
+      blurb: 'A body of water — flooded, forded, or fallen into — colour the colour of memory.',
+      glyph: glyphWater,
+      freq: '21%', stage: 'REM · Paradox',
+      lead: 'Water in dreams is almost never just water. It is the unconscious in its widest form — surface, depth, the line between.',
+      lineage: 'Jung named water the "commonest symbol for the unconscious." In the Tao Te Ching, water yields to nothing yet wears all things. The sleeping mind agrees.',
+      reading: 'The clarity of the water often tracks the clarity of feeling. Murky water, murky knowing. A still lake on a still night is sometimes the kindest dream there is.',
+      quote: '"I dreamt of the river. The river dreamt of me. We were not surprised."'
+    },
+    {
+      i: '04', title: 'The Door',
+      blurb: 'A door you have not opened — locked, ajar, behind another door.',
+      glyph: glyphDoor,
+      freq: '14%', stage: 'N2',
+      lead: 'A dream-door is the form a question takes when it is too soon to ask it.',
+      lineage: 'Borges wrote that every door is two doors: the one you open and the one you choose not to. Hindu dream-lore lists the door among the seven sacred thresholds.',
+      reading: 'The most telling detail is rarely the door itself but the room behind it. Dreamers who refuse to open it, on average, do so for years before finally turning the handle.',
+      quote: '"There is a door inside you that has not yet decided whether to open."'
+    },
+    {
+      i: '05', title: 'The Teeth',
+      blurb: 'Teeth, falling. Held in the palm like small, white commas of grief.',
+      glyph: glyphTeeth,
+      freq: '11%', stage: 'N1 / REM',
+      lead: 'A persistent, embarrassed dream — and one of the oldest. Tooth-loss dreams appear in Babylonian, Greek, Chinese, and Mesoamerican dream-records.',
+      lineage: 'Artemidorus reads the upper teeth as wealth, the lower as kin. Freud, predictably, reads them as something else. Both, perhaps, are right.',
+      reading: 'Often appears during periods of self-presentation anxiety — public speaking, new jobs, romance. The mouth is, after all, where we are most exposed.',
+      quote: '"I held them in my hand like little lights, and was ashamed of the light."'
+    },
+    {
+      i: '06', title: 'The House',
+      blurb: 'The home of your childhood, but with one extra room you had forgotten.',
+      glyph: glyphHouse,
+      freq: '18%', stage: 'REM',
+      lead: 'A house in dreams is rarely a house. It is the self drawn in floor plan — and the extra room is almost always the room you did not know you had.',
+      lineage: 'Bachelard\'s Poetics of Space calls the house "the topography of our intimate being." Cellars, attics, corridors: each a faculty of mind.',
+      reading: 'Pay attention to where the new room is — attic (aspiration), cellar (memory), corridor (transition). Dreams of expanded houses correlate with periods of inner growth.',
+      quote: '"I had lived there my whole life and never opened that door."'
+    },
+    {
+      i: '07', title: 'The Animal',
+      blurb: 'A creature that should not be there — at the foot of the bed, or in the wallpaper.',
+      glyph: glyphAnimal,
+      freq: '23%', stage: 'REM',
+      lead: 'The dream-animal is the body\'s spokesperson. It says what the speaking part of you is forbidden to say.',
+      lineage: 'Shamanic traditions across the globe greet the dream-animal as ally; medieval Europe read it as omen. In the modern record, it is most often interpreted as instinct itself.',
+      reading: 'Note whether you are the predator, the prey, or the witness. The role you take in the dream is often the role you are rehearsing in waking life.',
+      quote: '"It looked at me with something I had no word for, and I knew the word was mine."'
+    },
+    {
+      i: '08', title: 'The Lost',
+      blurb: 'A familiar place gone strange. Streets rearranging themselves between glances.',
+      glyph: glyphLost,
+      freq: '16%', stage: 'N2 / REM',
+      lead: 'To be lost in a dream is to be searching for a self you cannot quite remember.',
+      lineage: 'In Dante\'s "selva oscura" — the dark wood at the start of the Comedy — the dreamer is lost not in geography but in life. The dream still uses his map.',
+      reading: 'Often appears in transitional periods. The dream-city you cannot navigate is, almost always, a recent decision you have not finished thinking through.',
+      quote: '"The streets I had walked all my life had quietly moved while I was elsewhere."'
+    },
+    {
+      i: '09', title: 'The Light',
+      blurb: 'A late, gentle light. The dream knows itself a dream and goes on dreaming.',
+      glyph: glyphLight,
+      freq: '4.1%', stage: 'Lucid · REM',
+      lead: 'Rarest and most cherished: the lucid dream. The moment the dreamer recognises the dream and, recognising it, becomes its quiet author.',
+      lineage: 'First named by Frederik van Eeden in 1913, but practised for millennia in Tibetan dream yoga (milam). The aim, in both traditions, is not control — it is presence.',
+      reading: 'You can court it with reality checks (look at your hands, twice), with kept journals, with the 4-7-8 breath. Mostly, with patience.',
+      quote: '"I knew, then, that I was dreaming, and the dream did not break. It widened."'
+    },
+  ];
+
+  function glyphSVG(d, fill='none', stroke='currentColor'){
+    return `<svg viewBox="0 0 100 100" fill="${fill}" stroke="${stroke}" stroke-width="0.7" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">${d}</svg>`;
+  }
+  // Each glyph is hand-drawn line art relating to the archetype.
+  function glyphFalling(){ return glyphSVG(`
+    <circle cx="50" cy="22" r="6"/>
+    <path d="M50 30 Q40 50 50 70 Q60 90 50 96"/>
+    <path d="M40 40 L60 40 M38 55 L62 55 M36 70 L64 70 M34 85 L66 85" opacity=".45"/>
+    <path d="M20 14 L80 14 M14 18 L86 18 M10 22 L90 22" opacity=".25"/>
+  `); }
+  function glyphStair(){ return glyphSVG(`
+    <path d="M10 88 L25 88 L25 76 L40 76 L40 64 L55 64 L55 52 L70 52 L70 40 L85 40 L85 28"/>
+    <path d="M10 88 L85 28" opacity=".35"/>
+    <circle cx="85" cy="22" r="3"/>
+  `); }
+  function glyphWater(){ return glyphSVG(`
+    <path d="M6 40 Q22 30 38 40 T70 40 T98 40"/>
+    <path d="M6 56 Q22 46 38 56 T70 56 T98 56" opacity=".7"/>
+    <path d="M6 72 Q22 62 38 72 T70 72 T98 72" opacity=".4"/>
+    <circle cx="70" cy="22" r="6" opacity=".7"/>
+  `); }
+  function glyphDoor(){ return glyphSVG(`
+    <rect x="32" y="14" width="36" height="74" rx="2"/>
+    <line x1="40" y1="22" x2="40" y2="80" opacity=".35"/>
+    <circle cx="60" cy="52" r="1.5"/>
+    <path d="M14 88 L86 88" opacity=".3"/>
+  `); }
+  function glyphTeeth(){ return glyphSVG(`
+    <path d="M14 38 L86 38"/>
+    <path d="M22 38 L22 58 L30 64 L38 58 L38 38" opacity=".9"/>
+    <path d="M42 38 L42 58 L50 64 L58 58 L58 38" opacity=".7"/>
+    <path d="M62 38 L62 58 L70 64 L78 58 L78 38" opacity=".5"/>
+    <path d="M30 78 L36 84 L44 80 M50 80 L58 84 L66 80" opacity=".4"/>
+  `); }
+  function glyphHouse(){ return glyphSVG(`
+    <path d="M14 50 L50 18 L86 50 L86 88 L14 88 Z"/>
+    <rect x="42" y="60" width="16" height="28" />
+    <line x1="14" y1="50" x2="86" y2="50" opacity=".35"/>
+    <rect x="60" y="60" width="14" height="14" opacity=".55"/>
+    <rect x="26" y="60" width="14" height="14" opacity=".55"/>
+  `); }
+  function glyphAnimal(){ return glyphSVG(`
+    <path d="M22 70 Q22 38 50 38 Q78 38 78 70 Z"/>
+    <circle cx="40" cy="58" r="2.4"/>
+    <circle cx="60" cy="58" r="2.4"/>
+    <path d="M22 38 L18 22 L34 32 M78 38 L82 22 L66 32"/>
+    <path d="M44 70 Q50 78 56 70" opacity=".7"/>
+  `); }
+  function glyphLost(){ return glyphSVG(`
+    <path d="M10 50 L34 50 L34 30 L60 30 L60 70 L86 70"/>
+    <path d="M22 70 L22 90 M52 10 L52 30 M76 30 L76 50" opacity=".4"/>
+    <circle cx="46" cy="50" r="3"/>
+  `); }
+  function glyphLight(){ return glyphSVG(`
+    <circle cx="50" cy="50" r="14"/>
+    <circle cx="50" cy="50" r="22" opacity=".55"/>
+    <circle cx="50" cy="50" r="32" opacity=".25"/>
+    <line x1="50" y1="6" x2="50" y2="20"/>
+    <line x1="50" y1="80" x2="50" y2="94"/>
+    <line x1="6"  y1="50" x2="20" y2="50"/>
+    <line x1="80" y1="50" x2="94" y2="50"/>
+    <line x1="18" y1="18" x2="28" y2="28"/>
+    <line x1="72" y1="72" x2="82" y2="82"/>
+    <line x1="82" y1="18" x2="72" y2="28"/>
+    <line x1="28" y1="72" x2="18" y2="82"/>
+  `); }
+
+  const grid = $('#atlasGrid');
+  ARCH.forEach((a, idx) => {
+    const card = document.createElement('div');
+    card.className = 'atlas-card';
+    card.dataset.idx = idx;
+    card.innerHTML = `
+      <div class="glyph">${a.glyph()}</div>
+      <div>
+        <div class="index">No. ${a.i} · ${a.freq}</div>
+        <h3><em style="font-style:italic">${a.title}</em></h3>
+        <div class="blurb">${a.blurb}</div>
+      </div>
+      <div class="open">Open chapter</div>
+    `;
+    card.addEventListener('click', () => openModal(idx));
+    grid.appendChild(card);
+  });
+
+  // Modal
+  const modal = $('#modal');
+  function openModal(idx){
+    const a = ARCH[idx];
+    $('#modalGlyph').innerHTML = a.glyph();
+    $('#modalTitle').innerHTML = `<em style="font-style:italic">${a.title}</em>`;
+    $('#modalIndex').textContent = a.i;
+    $('#modalFreq').textContent = a.freq;
+    $('#modalStage').textContent = a.stage;
+    $('#modalLead').textContent = a.lead;
+    $('#modalLineage').textContent = a.lineage;
+    $('#modalReading').textContent = a.reading;
+    $('#modalQuote').textContent = a.quote;
+    modal.classList.add('is-open');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeModal(){
+    modal.classList.remove('is-open');
+    document.body.style.overflow = '';
+  }
+  $('#modalClose').addEventListener('click', closeModal);
+  modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+  addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+  /* ═════════════════════════════════════════════════════════
+     I · OSCILLOSCOPE (Brainwave Lab)
+     ═════════════════════════════════════════════════════════ */
+  (function lab(){
+    const cv = $('#oscilloscope');
+    const ctx = cv.getContext('2d');
+    function size(){
+      const r = cv.parentElement.getBoundingClientRect();
+      cv.width  = r.width  * devicePixelRatio;
+      cv.height = r.height * devicePixelRatio;
+      cv.style.width  = r.width  + 'px';
+      cv.style.height = r.height + 'px';
+      ctx.scale(devicePixelRatio, devicePixelRatio);
+    }
+    addEventListener('resize', () => { ctx.setTransform(1,0,0,1,0,0); size(); });
+    size();
+
+    // bands
+    const bands = {
+      delta: { freq: 1.5,  amp: 0.30, color: '#F4B860' },
+      theta: { freq: 6.0,  amp: 0.20, color: '#FF8AAE' },
+      alpha: { freq:10.0,  amp: 0.65, color: '#5EEAD4' },
+      beta:  { freq:20.0,  amp: 0.40, color: '#E8D5C4' },
+      gamma: { freq:40.0,  amp: 0.10, color: '#B8A4FF' },
+    };
+
+    function update(b, val){
+      bands[b].amp = val/100;
+      $(`[data-out="${b}"]`).textContent = (val/100).toFixed(2);
+      updateComposite();
+    }
+    function updateComposite(){
+      const dom = Object.entries(bands).sort((a,b) => b[1].amp - a[1].amp)[0][0];
+      $('#bandComposite').textContent =
+        dom === 'delta' ? 'deep · slow wave'
+        : dom === 'theta' ? 'reverie · hypnagogic'
+        : dom === 'alpha' ? 'resting · alpha'
+        : dom === 'beta'  ? 'awake · focused'
+        : 'lucid · gamma';
+      const totalAmp = Object.values(bands).reduce((s,b) => s + b.amp, 0);
+      $('#bandAmp').textContent = Math.floor(20 + totalAmp*30) + ' µV';
+    }
+
+    $$('input[data-in]').forEach(inp => {
+      inp.addEventListener('input', () => update(inp.dataset.in, +inp.value));
+    });
+    const presets = {
+      rem:  { delta:15, theta:55, alpha:25, beta:30, gamma:15 },
+      deep: { delta:90, theta:30, alpha:10, beta:5,  gamma:2  },
+      lucid:{ delta:10, theta:35, alpha:35, beta:35, gamma:80 },
+      awake:{ delta:5,  theta:15, alpha:55, beta:75, gamma:30 },
+    };
+    $$('#labPresets button').forEach(b => {
+      b.addEventListener('click', () => {
+        $$('#labPresets button').forEach(x => x.classList.remove('is-active'));
+        b.classList.add('is-active');
+        const p = presets[b.dataset.preset];
+        Object.keys(p).forEach(k => {
+          $(`input[data-in="${k}"]`).value = p[k];
+          update(k, p[k]);
+        });
+      });
+    });
+    updateComposite();
+
+    // animation
+    const start = performance.now();
+    (function draw(){
+      const w = cv.width / devicePixelRatio;
+      const h = cv.height / devicePixelRatio;
+      const t = (performance.now()-start)/1000;
+      ctx.clearRect(0,0,w,h);
+
+      // composite waveform on top, stacked single waves below
+      const stack = ['delta','theta','alpha','beta','gamma'];
+
+      // single bands
+      stack.forEach((name, idx) => {
+        const b = bands[name];
+        const y0 = h * (0.18 + idx * 0.13);
+        ctx.strokeStyle = b.color + 'aa';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let x=0; x<=w; x+=2){
+          const phase = (x/w)*Math.PI*4 * Math.max(0.5, b.freq*0.18) + t*b.freq*0.6;
+          const y = y0 + Math.sin(phase) * (8 + b.amp*22);
+          if (x===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+        }
+        ctx.stroke();
+        // label
+        ctx.fillStyle = b.color + 'cc';
+        ctx.font = '10px JetBrains Mono';
+        ctx.fillText(name.toUpperCase(), 14, y0 - 14);
+      });
+
+      // composite (top)
+      const yc = h * 0.85;
+      ctx.lineWidth = 1.6;
+      const grad = ctx.createLinearGradient(0,0,w,0);
+      grad.addColorStop(0,'#5EEAD4'); grad.addColorStop(0.5,'#B8A4FF'); grad.addColorStop(1,'#FF8AAE');
+      ctx.strokeStyle = grad;
+      ctx.beginPath();
+      for (let x=0; x<=w; x+=1){
+        let y = 0;
+        Object.values(bands).forEach(b => {
+          const phase = (x/w)*Math.PI*2 * (b.freq*0.6) + t*b.freq*0.5;
+          y += Math.sin(phase) * b.amp * 30;
+        });
+        const yy = yc + y;
+        if (x===0) ctx.moveTo(x,yy); else ctx.lineTo(x,yy);
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = '#6B5B8Aaa';
+      ctx.font = '10px JetBrains Mono';
+      ctx.fillText('COMPOSITE', 14, yc - 22);
+
+      requestAnimationFrame(draw);
+    })();
+  })();
+
+  /* ═════════════════════════════════════════════════════════
+     J · CONSTELLATION (Three.js, drag to rotate)
+     ═════════════════════════════════════════════════════════ */
+  (function constScene(){
+    const SYMBOLS = [
+      { name:'The Stair',   year:'c. 1885', freq:'7.4%',  tone:'aspirant',           comp:'Threshold',
+        text:'A staircase appearing without origin, sometimes ascending into mist, sometimes descending into water. Often read as ambition, transition, or the architecture of memory itself.' },
+      { name:'The River',   year:'antiquity', freq:'9.1%', tone:'reflective',         comp:'Mirror',
+        text:'A river crossed, swum, or fallen into. Across cultures, the river is the boundary between selves — yesterday and today, awake and otherwise.' },
+      { name:'The Mirror',  year:'c. 1610', freq:'4.6%',  tone:'introspective',       comp:'River',
+        text:'A reflection that does not match. A person you almost recognise. The mirror-dream is rarest in the very young and increases with self-knowledge.' },
+      { name:'The Threshold', year:'c. 200 BCE', freq:'12.0%', tone:'liminal',         comp:'Stair',
+        text:'A doorway, a city gate, the lip of a wood. The dream pauses here as if asking permission. Often appears at the start of a new chapter of life.' },
+      { name:'The Bell',    year:'c. 1450', freq:'1.8%',  tone:'admonitory',          comp:'Voice',
+        text:'A bell tolled in fog. A sound the dream cannot quite locate. Bells, historically, mark hours of liturgy; the dream borrows their rhythm.' },
+      { name:'The Garden',  year:'c. 600',   freq:'5.5%', tone:'pastoral',            comp:'Spring',
+        text:'A garden walked at dusk. Often a recovered garden — one that was lost, or never existed, but that the dreamer recognises immediately.' },
+      { name:'The Letter',  year:'c. 1820', freq:'3.2%',  tone:'epistolary',          comp:'Voice',
+        text:'A letter unopened. A letter to oneself. The dream-letter is most common during periods of unfinished communication — the words you did not send.' },
+      { name:'The Forest',  year:'antiquity', freq:'10.4%', tone:'archetypal',        comp:'Path',
+        text:'The "selva oscura" — the dark wood at the centre of life. To be in a dream-forest is to have lost the path, but not yet the will to find one.' },
+      { name:'The Voice',   year:'c. 1700', freq:'6.2%',  tone:'oracular',            comp:'Bell',
+        text:'A voice speaking, but the words are unintelligible on waking. Tradition variously assigns this voice to the dead, the daimon, or the Self.' },
+      { name:'The Path',    year:'c. 1850', freq:'8.6%',  tone:'vocational',          comp:'Forest',
+        text:'A path that branches. A path that disappears. Often appears at decisional thresholds — career, relationship, vocation — and is read as an invitation to commit.' },
+      { name:'The Spring',  year:'c. 700',   freq:'2.4%', tone:'restorative',         comp:'Garden',
+        text:'A small, hidden spring. The dreamer drinks; the dream does not end. The spring-dream correlates with periods of healing, recovery, or relief.' },
+      { name:'The Star',    year:'antiquity', freq:'3.9%', tone:'aspirant',           comp:'Threshold',
+        text:'A single star, or a constellation revealing itself. Star-dreams are most common in adolescents and those approaching the end of long projects.' },
+    ];
+
+    const cv = $('#constellation-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+    camera.position.set(0, 0, 9);
+
+    function size(){
+      const r = cv.parentElement.getBoundingClientRect();
+      renderer.setSize(r.width, r.height, false);
+      camera.aspect = r.width / r.height;
+      camera.updateProjectionMatrix();
+    }
+    addEventListener('resize', size); size();
+
+    // group
+    const group = new THREE.Group();
+    scene.add(group);
+
+    // distribute symbols on a sphere
+    const positions = [];
+    const N = SYMBOLS.length;
+    const phi = Math.PI * (3 - Math.sqrt(5));
+    for (let i=0;i<N;i++){
+      const y = 1 - (i/(N-1)) * 2;
+      const radius = Math.sqrt(1 - y*y);
+      const theta = phi * i;
+      const x = Math.cos(theta) * radius;
+      const z = Math.sin(theta) * radius;
+      positions.push(new THREE.Vector3(x, y, z).multiplyScalar(3.2));
+    }
+
+    // stars
+    const stars = [];
+    const haloMat = new THREE.MeshBasicMaterial({ color: 0xB8A4FF, transparent: true, opacity: 0.18 });
+    positions.forEach((p, i) => {
+      const star = new THREE.Mesh(
+        new THREE.SphereGeometry(0.07, 16, 16),
+        new THREE.MeshBasicMaterial({ color: 0xE8D5C4 })
+      );
+      star.position.copy(p);
+      star.userData.idx = i;
+      group.add(star);
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), haloMat.clone());
+      halo.position.copy(p);
+      halo.userData.idx = i;
+      group.add(halo);
+      stars.push({ star, halo, base: p.clone() });
+    });
+
+    // connect nearest neighbours with subtle lines
+    const lineMat = new THREE.LineBasicMaterial({ color: 0xB8A4FF, transparent: true, opacity: 0.18 });
+    for (let i=0;i<N;i++){
+      // 2 nearest
+      const dists = positions.map((p,j) => ({ j, d: p.distanceTo(positions[i]) }))
+        .filter(o => o.j !== i).sort((a,b) => a.d - b.d).slice(0, 2);
+      dists.forEach(({j}) => {
+        if (j > i) {
+          const g = new THREE.BufferGeometry().setFromPoints([positions[i], positions[j]]);
+          const line = new THREE.Line(g, lineMat);
+          group.add(line);
+        }
+      });
+    }
+
+    // ambient particles in background of this scene
+    const sg = new THREE.BufferGeometry();
+    const sp = new Float32Array(800*3);
+    for (let i=0;i<800;i++){
+      const r = 5 + Math.random()*4;
+      const t = Math.random()*Math.PI*2;
+      const u = Math.acos(2*Math.random()-1);
+      sp[i*3]   = r * Math.sin(u) * Math.cos(t);
+      sp[i*3+1] = r * Math.sin(u) * Math.sin(t);
+      sp[i*3+2] = r * Math.cos(u);
+    }
+    sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+    scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0x6B5B8A, size: 0.025, transparent: true, opacity: 0.7 })));
+
+    // raycaster for picking
+    const ray = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    let hovered = -1;
+    function pick(e){
+      const r = cv.getBoundingClientRect();
+      mouse.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+      mouse.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+      ray.setFromCamera(mouse, camera);
+      const meshes = stars.map(s => s.star).concat(stars.map(s => s.halo));
+      const hits = ray.intersectObjects(meshes);
+      return hits[0]?.object?.userData?.idx ?? -1;
+    }
+    cv.addEventListener('mousemove', e => {
+      hovered = pick(e);
+      cv.style.cursor = hovered >= 0 ? 'pointer' : '';
+    });
+    cv.addEventListener('click', e => {
+      const idx = pick(e);
+      if (idx >= 0) selectSymbol(idx);
+    });
+
+    function selectSymbol(idx){
+      const s = SYMBOLS[idx];
+      const info = $('#constInfo');
+      gsap.fromTo(info, { opacity: 0.25, y: 8 }, { opacity: 1, y: 0, duration: 0.6, ease: 'power2.out' });
+      info.querySelector('.symbol-meta').textContent = `Symbol · ${String(idx+1).padStart(2,'0')}`;
+      $('#constName').textContent = s.name;
+      $('#constText').textContent = s.text;
+      $('#constYear').textContent = s.year;
+      $('#constFreq').textContent = s.freq;
+      $('#constTone').textContent = s.tone;
+      $('#constComp').textContent = s.comp;
+      // pulse target star
+      stars.forEach(({star,halo}, i) => {
+        gsap.to(star.scale, { x: i===idx?1.6:1, y: i===idx?1.6:1, z: i===idx?1.6:1, duration: 0.6, ease:'power2.out' });
+        gsap.to(halo.material, { opacity: i===idx?0.5:0.18, duration: 0.6 });
+      });
+    }
+    selectSymbol(0);
+
+    // drag rotate
+    let drag=false, lx=0, ly=0, hover=false;
+    const rot = { x: 0.2, y: 0, tx: 0.2, ty: 0 };
+    cv.addEventListener('pointerdown', e => { drag=true; lx=e.clientX; ly=e.clientY; cv.setPointerCapture?.(e.pointerId); });
+    cv.addEventListener('pointerup',   () => { drag=false; });
+    cv.addEventListener('pointerenter',() => { hover=true; });
+    cv.addEventListener('pointerleave',() => { drag=false; hover=false; });
+    cv.addEventListener('pointermove', e => {
+      if (!drag) return;
+      rot.ty += (e.clientX-lx)*0.005;
+      rot.tx += (e.clientY-ly)*0.005;
+      lx=e.clientX; ly=e.clientY;
+    });
+
+    // Auto-rotation accumulator — pauses on hover so clicks land reliably.
+    let auto = 0;
+    const start = performance.now();
+    let last = start;
+    (function loop(){
+      const now = performance.now();
+      const dt = (now - last) / 1000; last = now;
+      const t = (now - start)/1000;
+      // only advance auto-rotation when not hovering/dragging
+      if (!hover && !drag) auto += dt * 0.04;
+      rot.x = lerp(rot.x, rot.tx, 0.06);
+      rot.y = lerp(rot.y, rot.ty, 0.06);
+      group.rotation.x = rot.x + Math.sin(t*0.1)*0.02;
+      group.rotation.y = rot.y + auto;
+      renderer.render(scene, camera);
+      requestAnimationFrame(loop);
+    })();
+  })();
+
+  /* ═════════════════════════════════════════════════════════
+     K · BREATHING (4-7-8) practice
+     ═════════════════════════════════════════════════════════ */
+  (function breath(){
+    const arc = $('#breathArc');
+    const halo = $('#breathHalo');
+    const phaseEl = $('#breathPhase');
+    const countEl = $('#breathCount');
+    const cycleEl = $('#breathCycle');
+    const btn = $('#breathBtn');
+    const reset = $('#breathReset');
+    const C = 942; // dasharray length (~ 2π·150)
+
+    let running = false, phase = 'idle', t0 = 0, cycle = 0;
+    function setArc(p){ arc.style.strokeDashoffset = String(C * (1 - p)); }
+    function setHalo(scale, op){
+      halo.setAttribute('r', String(170 * scale));
+      halo.style.opacity = op;
+    }
+
+    btn.addEventListener('click', () => {
+      if (!running){ running = true; phase = 'inhale'; t0 = performance.now(); cycle = 0; cycleEl.textContent = '0/4'; btn.textContent = 'Pause'; btn.classList.add('is-on'); }
+      else { running = false; btn.textContent = 'Resume'; btn.classList.remove('is-on'); }
+    });
+    reset.addEventListener('click', () => {
+      running = false; phase = 'idle'; cycle = 0;
+      btn.textContent = 'Begin'; btn.classList.remove('is-on');
+      phaseEl.textContent = 'Press begin'; countEl.textContent = '4-7-8';
+      cycleEl.textContent = '0/4';
+      setArc(0); setHalo(1, .24);
+    });
+
+    (function loop(){
+      if (running){
+        const dt = (performance.now() - t0) / 1000;
+        let durations = { inhale: 4, hold: 7, exhale: 8 };
+        let total = durations[phase] || 1;
+        const p = Math.min(1, dt / total);
+        const remain = Math.max(0, total - dt);
+        countEl.textContent = String(Math.ceil(remain));
+
+        if (phase === 'inhale'){
+          phaseEl.textContent = 'Inhale · 4';
+          setArc(p);
+          setHalo(1 + p*0.35, 0.24 + p*0.4);
+        } else if (phase === 'hold'){
+          phaseEl.textContent = 'Hold · 7';
+          setArc(1);
+          setHalo(1.35, 0.64);
+        } else if (phase === 'exhale'){
+          phaseEl.textContent = 'Exhale · 8';
+          setArc(1 - p);
+          setHalo(1.35 - p*0.35, 0.64 - p*0.4);
+        }
+
+        if (p >= 1){
+          if (phase === 'inhale') phase = 'hold';
+          else if (phase === 'hold') phase = 'exhale';
+          else { cycle++; cycleEl.textContent = `${cycle}/4`; phase = 'inhale'; }
+          t0 = performance.now();
+          if (cycle >= 4){
+            running = false; btn.textContent = 'Begin'; btn.classList.remove('is-on');
+            phaseEl.textContent = 'Practice complete'; countEl.textContent = '◇';
+            cycle = 0; cycleEl.textContent = '0/4';
+          }
+        }
+      }
+      requestAnimationFrame(loop);
+    })();
+
+    // little tone via WebAudio on phase change
+    const AC = window.AudioContext || window.webkitAudioContext;
+    let ac = null;
+    function tone(freq, dur=0.4){
+      try {
+        ac = ac || new AC();
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type='sine'; o.frequency.value=freq;
+        g.gain.value = 0.0001;
+        o.connect(g); g.connect(ac.destination);
+        const t = ac.currentTime;
+        g.gain.linearRampToValueAtTime(0.04, t+0.05);
+        g.gain.linearRampToValueAtTime(0.0001, t+dur);
+        o.start(t); o.stop(t+dur+0.05);
+      } catch(_){}
+    }
+    btn.addEventListener('click', () => running && tone(420, 0.3));
+  })();
+
+  /* ═════════════════════════════════════════════════════════
+     L · COUNTERS — animate on view
+     ═════════════════════════════════════════════════════════ */
+  $$('[data-counter]').forEach(el => {
+    const to = +el.dataset.to;
+    const suf = el.dataset.suffix || '';
+    let started = false;
+    ScrollTrigger.create({
+      trigger: el,
+      start: 'top 80%',
+      onEnter: () => {
+        if (started) return; started = true;
+        const obj = { v: 0 };
+        gsap.to(obj, { v: to, duration: 1.8, ease: 'power3.out',
+          onUpdate(){ el.innerHTML = Math.floor(obj.v) + suf; }
+        });
+      }
+    });
+  });
+
+  /* ═════════════════════════════════════════════════════════
+     M · REVEAL on scroll
+     ═════════════════════════════════════════════════════════ */
+  $$('[data-reveal]').forEach(el => {
+    ScrollTrigger.create({
+      trigger: el, start: 'top 88%',
+      onEnter: () => el.classList.add('is-in'),
+    });
+  });
+
+  /* ═════════════════════════════════════════════════════════
+     N · NAV — active dot + smooth scroll
+     ═════════════════════════════════════════════════════════ */
+  const dots = $$('#railDots .rail-dot');
+  dots.forEach(d => {
+    d.addEventListener('click', () => {
+      const target = document.getElementById(d.dataset.target);
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+  const sections = ['hero','cycles','atlas','lab','constellation','practice','journal','fields','colophon']
+    .map(id => document.getElementById(id));
+  function updateActive(){
+    const y = scrollY + innerHeight * 0.3;
+    let active = sections[0]?.id;
+    sections.forEach(s => { if (s && s.offsetTop <= y) active = s.id; });
+    dots.forEach(d => d.classList.toggle('is-active', d.dataset.target === active));
+  }
+  addEventListener('scroll', updateActive, { passive: true });
+  updateActive();
+
+  /* ═════════════════════════════════════════════════════════
+     O · Stage transitions tied to scroll position
+     ═════════════════════════════════════════════════════════ */
+  ScrollTrigger.create({ trigger: '#cycles', start: 'top 60%', end: 'bottom 40%',
+    onEnter: () => setStage('N2'), onEnterBack: () => setStage('N1') });
+  ScrollTrigger.create({ trigger: '#atlas', start: 'top 60%', end: 'bottom 40%',
+    onEnter: () => setStage('REM'), onEnterBack: () => setStage('N2') });
+  ScrollTrigger.create({ trigger: '#lab', start: 'top 60%', end: 'bottom 40%',
+    onEnter: () => setStage('N3'), onEnterBack: () => setStage('REM') });
+  ScrollTrigger.create({ trigger: '#constellation', start: 'top 60%', end: 'bottom 40%',
+    onEnter: () => setStage('REM'), onEnterBack: () => setStage('N3') });
+  ScrollTrigger.create({ trigger: '#practice', start: 'top 60%', end: 'bottom 40%',
+    onEnter: () => setStage('N1'), onEnterBack: () => setStage('REM') });
+
+  function setStage(key){
+    if (window.__playingNight) return; // don't override during "Play night" timeline
+    if (activeStage === key) return;
+    activeStage = key;
+    $$('#stagePill button[data-stage]').forEach(b => b.classList.toggle('is-active', b.dataset.stage === key));
+    window.__applyStage && window.__applyStage(key);
+  }
+
+  /* ═════════════════════════════════════════════════════════
+     P · Smooth parallax of hero title
+     ═════════════════════════════════════════════════════════ */
+  ScrollTrigger.create({
+    trigger: '#hero', start: 'top top', end: 'bottom top', scrub: true,
+    onUpdate: self => {
+      const p = self.progress;
+      gsap.set('.hero-title',  { y: p * -80, opacity: 1 - p*0.7 });
+      gsap.set('.hero-meta',   { y: p * -40, opacity: 1 - p*0.7 });
+    }
+  });
+
+  /* ═════════════════════════════════════════════════════════
+     Q · AMBIENT AUDIO SOUNDSCAPE
+     Stage-bound synthesized pads via WebAudio.
+     ═════════════════════════════════════════════════════════ */
+  const Audio = (() => {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    let ctx = null, master = null, nodes = [];
+    let isOn = false;
+    // per stage: oscillator frequencies (low Hz pads, slightly detuned)
+    const PROFILES = {
+      N1:  { freqs: [110, 165, 220], type: 'sine',     detune: 6,  drift: 0.08, vol: 0.12 }, // rose, drifting thirds
+      N2:  { freqs: [82.4, 123.5],   type: 'sine',     detune: 3,  drift: 0.05, vol: 0.10 }, // bone, quiet fifth
+      N3:  { freqs: [55, 82.5],      type: 'sine',     detune: 2,  drift: 0.03, vol: 0.14 }, // amber, deep delta
+      REM: { freqs: [146.8, 220, 293.6, 349.2], type: 'triangle', detune: 9, drift: 0.15, vol: 0.09 }, // lavender, restless
+    };
+
+    function ensure(){
+      if (ctx) return;
+      try {
+        ctx = new AC();
+        master = ctx.createGain();
+        master.gain.value = 0;
+        // gentle lowpass for warmth
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.3;
+        master.connect(lp); lp.connect(ctx.destination);
+      } catch(e){ /* no audio */ }
+    }
+    function clear(){
+      nodes.forEach(n => { try { n.o.stop(); } catch(_){} });
+      nodes = [];
+    }
+    function applyStage(stage){
+      if (!ctx || !isOn) return;
+      const p = PROFILES[stage] || PROFILES.N1;
+      clear();
+      const t = ctx.currentTime;
+      p.freqs.forEach((f, i) => {
+        const o = ctx.createOscillator();
+        o.type = p.type;
+        o.frequency.value = f;
+        o.detune.value = (Math.random() - 0.5) * 2 * p.detune;
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        // slow amplitude drift
+        const lfo = ctx.createOscillator();
+        lfo.type = 'sine';
+        lfo.frequency.value = 0.07 + Math.random() * p.drift;
+        const lfoG = ctx.createGain();
+        lfoG.gain.value = (p.vol / p.freqs.length) * 0.4;
+        lfo.connect(lfoG); lfoG.connect(g.gain);
+        o.connect(g); g.connect(master);
+        const base = (p.vol / p.freqs.length);
+        g.gain.linearRampToValueAtTime(base, t + 2.0);
+        o.start(t); lfo.start(t);
+        nodes.push({ o, g, lfo });
+      });
+    }
+    function toggle(){
+      ensure();
+      if (!ctx) return false;
+      if (ctx.state === 'suspended') ctx.resume();
+      isOn = !isOn;
+      if (isOn){
+        master.gain.cancelScheduledValues(ctx.currentTime);
+        master.gain.linearRampToValueAtTime(0.0001, ctx.currentTime);
+        master.gain.linearRampToValueAtTime(0.55,   ctx.currentTime + 1.6);
+        applyStage(activeStage);
+      } else {
+        master.gain.cancelScheduledValues(ctx.currentTime);
+        master.gain.linearRampToValueAtTime(master.gain.value, ctx.currentTime);
+        master.gain.linearRampToValueAtTime(0, ctx.currentTime + 1.0);
+        setTimeout(clear, 1100);
+      }
+      return isOn;
+    }
+    function onStage(stage){
+      if (!isOn || !ctx) return;
+      // crossfade: quick down, new up
+      master.gain.cancelScheduledValues(ctx.currentTime);
+      master.gain.linearRampToValueAtTime(master.gain.value, ctx.currentTime);
+      master.gain.linearRampToValueAtTime(0.12, ctx.currentTime + 0.3);
+      setTimeout(() => { applyStage(stage); master.gain.linearRampToValueAtTime(0.55, ctx.currentTime + 1.2); }, 280);
+    }
+    return { toggle, onStage, isOn: () => isOn };
+  })();
+
+  const audioToggle = $('#audioToggle');
+  const audioLabel  = $('#audioLabel');
+  audioToggle?.addEventListener('click', () => {
+    const on = Audio.toggle();
+    audioToggle.classList.toggle('is-on', on);
+    audioLabel.textContent = on ? 'Sound · ' + activeStage : 'Muted';
+  });
+  // hook into stage changes
+  const __origApplyStage = window.__applyStage;
+  window.__applyStage = (key) => {
+    __origApplyStage && __origApplyStage(key);
+    Audio.onStage(key);
+    if (Audio.isOn()) audioLabel.textContent = 'Sound · ' + key;
+  };
+
+  /* ═════════════════════════════════════════════════════════
+     R · "PLAY THE NIGHT" — auto-cycle through stages
+     Compresses 8h into ~60s, driving the orb + audio together.
+     ═════════════════════════════════════════════════════════ */
+  (function playNight(){
+    const btn = $('#playNightBtn');
+    const pill = $('#stagePill');
+    const bar = $('#playProgress');
+    if (!btn) return;
+
+    // Realistic stage sequence for 8h, compressed proportionally to 60s
+    const script = [
+      { s: 'N1', d: 3 },
+      { s: 'N2', d: 6 },
+      { s: 'N3', d: 8 },
+      { s: 'N2', d: 4 },
+      { s: 'REM', d: 5 },
+      { s: 'N2', d: 4 },
+      { s: 'N3', d: 6 },
+      { s: 'REM', d: 6 },
+      { s: 'N2', d: 4 },
+      { s: 'REM', d: 7 },
+      { s: 'N2', d: 3 },
+      { s: 'REM', d: 4 },
+    ];
+    const total = script.reduce((s,x) => s + x.d, 0);
+
+    let playing = false, tl = null;
+    function stop(){
+      playing = false;
+      window.__playingNight = false;
+      btn.classList.remove('is-on');
+      pill.classList.remove('is-playing');
+      btn.lastChild && (btn.lastChild.nodeValue = 'Play night');
+      tl && tl.kill();
+      bar.style.width = '0%';
+    }
+    function start(){
+      playing = true;
+      window.__playingNight = true;
+      btn.classList.add('is-on');
+      pill.classList.add('is-playing');
+      btn.lastChild && (btn.lastChild.nodeValue = 'Stop');
+
+      tl = gsap.timeline({ onComplete: stop });
+      let elapsed = 0;
+      script.forEach(step => {
+        tl.call(() => { if (!playing) return; window.__setStageSafe(step.s); }, null, elapsed);
+        tl.to(bar, { width: ((elapsed + step.d)/total)*100 + '%', duration: step.d, ease: 'none' }, elapsed);
+        elapsed += step.d;
+      });
+      tl.call(() => { if (playing) stop(); }, null, total);
+    }
+    btn.addEventListener('click', () => playing ? stop() : start());
+  })();
+
+  // Safe setStage (bypasses scroll-trigger overrides during play)
+  window.__setStageSafe = function(key){
+    activeStage = key;
+    $$('#stagePill button[data-stage]').forEach(b => b.classList.toggle('is-active', b.dataset.stage === key));
+    window.__applyStage && window.__applyStage(key);
+    const phaseEl = $('#phase'); if (phaseEl) phaseEl.textContent = STAGES[key].name;
+  };
+
+  /* ═════════════════════════════════════════════════════════
+     S · CONSTELLATION click reliability — pause rotation on hover
+     ═════════════════════════════════════════════════════════ */
+  (function constFix(){
+    const cv = $('#constellation-canvas');
+    if (!cv) return;
+    let hover = false;
+    cv.addEventListener('pointerenter', () => { hover = true;  cv.dataset.hover = '1'; });
+    cv.addEventListener('pointerleave', () => { hover = false; cv.dataset.hover = '0'; });
+    // The main constellation loop reads this:
+    window.__constHover = () => hover;
+  })();
+
+  /* ═════════════════════════════════════════════════════════
+     T · DREAM JOURNAL — local constellation of your own dreams
+     ═════════════════════════════════════════════════════════ */
+  (function journal(){
+    const KEY = 'somnium.journal.v1';
+    const cv = $('#journal-canvas');
+    const ta = $('#journalText');
+    const saveBtn = $('#journalSave');
+    const clearBtn = $('#journalClear');
+    const countEl = $('#journalCount');
+    const hintEl  = $('#journalHint');
+    const readEl  = $('#journalRead');
+    const whenEl  = $('#journalWhen');
+    if (!cv || !ta) return;
+
+    const ctx = cv.getContext('2d');
+    let entries = [];
+    let positions = [];
+    let hoverIdx = -1, selectedIdx = -1;
+    let time0 = performance.now();
+
+    function load(){
+      try {
+        entries = JSON.parse(localStorage.getItem(KEY) || '[]');
+      } catch(e){ entries = []; }
+    }
+    function save(){ try { localStorage.setItem(KEY, JSON.stringify(entries)); } catch(_){} }
+    function layout(){
+      const w = cv.clientWidth, h = cv.clientHeight;
+      const cx = w*0.5, cy = h*0.5;
+      positions = entries.map((e, i) => {
+        // golden-angle spiral
+        const a = i * 2.39996 + (e.t % 7);
+        const r = 22 + Math.sqrt(i+1) * 26;
+        const jitter = (Math.sin((e.t||0) * 1e-7) + 1) * 8;
+        return { x: cx + Math.cos(a) * (r + jitter), y: cy + Math.sin(a) * (r + jitter), i };
+      });
+    }
+    function size(){
+      const r = cv.parentElement.getBoundingClientRect();
+      cv.width = r.width * devicePixelRatio;
+      cv.height = r.height * devicePixelRatio;
+      cv.style.width = r.width + 'px';
+      cv.style.height = r.height + 'px';
+      ctx.setTransform(1,0,0,1,0,0);
+      ctx.scale(devicePixelRatio, devicePixelRatio);
+      layout();
+    }
+    addEventListener('resize', size);
+
+    function updateMeta(){
+      countEl.textContent = entries.length;
+      hintEl.textContent = entries.length === 0
+        ? 'Your sky begins empty'
+        : entries.length === 1 ? '1 fragment in your sky' : `${entries.length} fragments in your sky`;
+    }
+    function showEntry(i){
+      if (i < 0 || i >= entries.length){
+        readEl.classList.remove('is-in');
+        whenEl.textContent = '';
+        return;
+      }
+      const e = entries[i];
+      const d = new Date(e.t);
+      const dd = String(d.getDate()).padStart(2,'0');
+      const mm = d.toLocaleString('en', { month: 'short' }).toUpperCase();
+      const hh = String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+      whenEl.textContent = `Fragment · ${mm} ${dd} · ${hh}`;
+      readEl.textContent = '"' + e.text + '"';
+      readEl.classList.add('is-in');
+    }
+    function draw(){
+      const t = (performance.now() - time0) / 1000;
+      const w = cv.clientWidth, h = cv.clientHeight;
+      ctx.clearRect(0,0,w,h);
+
+      // subtle background grid of faint stars (cosmetic)
+      ctx.fillStyle = 'rgba(107,91,138,0.22)';
+      for (let i = 0; i < 70; i++){
+        const x = (Math.sin(i*12.9898) * 43758.5453 % 1 + 1) % 1 * w;
+        const y = (Math.cos(i*78.233) * 12345.678 % 1 + 1) % 1 * h;
+        ctx.beginPath(); ctx.arc(x, y, 0.6, 0, Math.PI*2); ctx.fill();
+      }
+
+      // connecting lines between nearest neighbours
+      ctx.strokeStyle = 'rgba(184,164,255,0.14)';
+      ctx.lineWidth = 0.6;
+      for (let i = 0; i < positions.length; i++){
+        const a = positions[i];
+        for (let j = i+1; j < positions.length; j++){
+          const b = positions[j];
+          const d = Math.hypot(a.x - b.x, a.y - b.y);
+          if (d < 110){
+            ctx.globalAlpha = 1 - d/110;
+            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      // stars
+      positions.forEach((p, i) => {
+        const active = (i === hoverIdx || i === selectedIdx);
+        const pulse = 1 + Math.sin(t * 1.2 + i * 0.7) * 0.15;
+        const r = (active ? 4.5 : 2.2) * pulse;
+        const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r*5);
+        const col = active ? '184,164,255' : '232,213,196';
+        glow.addColorStop(0, `rgba(${col}, ${active ? 0.9 : 0.55})`);
+        glow.addColorStop(1, `rgba(${col}, 0)`);
+        ctx.fillStyle = glow;
+        ctx.beginPath(); ctx.arc(p.x, p.y, r*5, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = active ? '#fff' : '#E8D5C4';
+        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI*2); ctx.fill();
+      });
+
+      requestAnimationFrame(draw);
+    }
+    function pick(e){
+      const r = cv.getBoundingClientRect();
+      const mx = e.clientX - r.left, my = e.clientY - r.top;
+      let best = -1, bestD = 18;
+      positions.forEach(p => {
+        const d = Math.hypot(p.x - mx, p.y - my);
+        if (d < bestD){ bestD = d; best = p.i; }
+      });
+      return best;
+    }
+    cv.addEventListener('mousemove', e => {
+      hoverIdx = pick(e);
+      cv.style.cursor = hoverIdx >= 0 ? 'pointer' : '';
+    });
+    cv.addEventListener('click', e => {
+      const i = pick(e);
+      if (i >= 0){ selectedIdx = i; showEntry(i); }
+    });
+
+    saveBtn.addEventListener('click', () => {
+      const text = (ta.value || '').trim();
+      if (!text) return;
+      entries.push({ t: Date.now(), text });
+      save(); layout(); updateMeta();
+      ta.value = '';
+      selectedIdx = entries.length - 1;
+      showEntry(selectedIdx);
+      // little pulse
+      gsap.fromTo(cv, { filter: 'brightness(1.4)' }, { filter: 'brightness(1)', duration: 1, ease: 'power2.out' });
+    });
+    clearBtn.addEventListener('click', () => {
+      if (entries.length === 0) return;
+      if (!confirm('Remove all dream fragments from this browser?')) return;
+      entries = []; selectedIdx = -1; save(); layout(); updateMeta(); showEntry(-1);
+    });
+
+    load();
+    size();
+    updateMeta();
+    if (entries.length > 0){ selectedIdx = entries.length - 1; showEntry(selectedIdx); }
+    draw();
+  })();
+
+})();
+</script>
+</body>
+</html>
